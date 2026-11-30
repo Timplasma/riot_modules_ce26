@@ -1,0 +1,4 @@
+USEMODULE += bme680_i2c
+USEMODULE += mcp9808
+USEMODULE += ztimer
+USEMODULE += ztimer_msec
