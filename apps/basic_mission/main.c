@@ -12,8 +12,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
+#include <math.h>
 //#include "riotbuild.h"
 
+#include "phydat.h"
+#include "saul.h"
+#include "saul_reg.h"
+#include "thread.h"
 
 // enable to start to gateway
 #ifndef LGW_AUTOSTART_ENABLE
@@ -35,6 +40,7 @@
 
 #if GPS_UART_ENABLE == 1
 #include "gps_uart.h"
+#include "parse_nmea.h"
 #endif
 
 #include "git_utils.h"
@@ -44,6 +50,106 @@
 #if ZOI_ENABLE == 1
 #include "zoi.h"
 #endif
+
+#define SENSOR_POLL_PERIOD_SECONDS 10
+
+static char sensor_poll_stack[THREAD_STACKSIZE_MAIN];
+
+static void print_gnss_measurements(void)
+{
+#if GPS_UART_ENABLE == 1
+	if (!gps_get_fix()) {
+		printf("INFO: GNSS no fix (last fix %u seconds ago)\n",
+		       gps_get_seconds_since_last_fix());
+		return;
+	}
+
+	float latitude;
+	float longitude;
+	float altitude = 0.0f;
+	if (gps_get_position(&latitude, &longitude, &altitude)) {
+		printf("INFO: GNSS latitude=%.6f, longitude=%.6f",
+		       latitude, longitude);
+		if (!isnan(altitude)) {
+			printf(", altitude=%.1f m", altitude);
+		}
+		puts("");
+	}
+	else {
+		puts("WARN: GNSS position unavailable");
+	}
+
+	float speed_kph;
+	float true_track_degrees;
+	if (gps_get_speed_direction(&speed_kph, &true_track_degrees)) {
+		printf("INFO: GNSS speed=%.1f km/h, track=%.0f degrees\n",
+		       speed_kph, true_track_degrees);
+	}
+
+	int fix_quality;
+	int satellites_tracked;
+	if (gps_get_quality(&fix_quality, &satellites_tracked)) {
+		printf("INFO: GNSS fix_quality=%d, satellites=%d\n",
+		       fix_quality, satellites_tracked);
+	}
+#endif
+}
+
+static void *sensor_poll_thread(void *arg)
+{
+	(void)arg;
+
+	while (1) {
+		puts("\nINFO: Sensor measurements");
+		unsigned int sensor_count = 0;
+		unsigned int device_index = 0;
+		for (saul_reg_t *dev = saul_reg; dev != NULL; dev = dev->next) {
+			if ((dev->driver->type & SAUL_CAT_MASK) == SAUL_CAT_SENSE) {
+				phydat_t data;
+				int dim = saul_reg_read(dev, &data);
+				const char *name = (dev->name != NULL) ? dev->name : "(unnamed)";
+				printf("  #%u %s: ", device_index, name);
+				if (dim <= 0) {
+					printf("ERROR: sensor read failed (%d)\n", dim);
+				}
+				else if (dim > (int)PHYDAT_DIM) {
+					printf("ERROR: unexpected data dimension (%d)\n", dim);
+				}
+				else {
+					phydat_dump(&data, (uint8_t)dim);
+				}
+				sensor_count++;
+			}
+			device_index++;
+		}
+
+		if (sensor_count == 0) {
+			puts("WARN: No SAUL sensors are registered");
+		}
+		print_gnss_measurements();
+		ztimer_sleep(ZTIMER_SEC, SENSOR_POLL_PERIOD_SECONDS);
+	}
+
+	return NULL;
+}
+
+static void start_sensor_polling(void)
+{
+	kernel_pid_t pid = thread_create(sensor_poll_stack,
+					 sizeof(sensor_poll_stack),
+					 THREAD_PRIORITY_MAIN + 1,
+					 0,
+					 sensor_poll_thread,
+					 NULL,
+					 "sensor_poll");
+	if (pid < 0) {
+		puts("ERROR: Could not start sensor polling thread");
+	}
+	else {
+		printf("INFO: Sensor polling started (period=%u seconds)\n",
+		       SENSOR_POLL_PERIOD_SECONDS);
+	}
+}
 
 //#define NO_SHELL 1
 
@@ -213,6 +319,8 @@ int main(void) {
 #if ZOI_ENABLE == 1
 	zoi_init();
 #endif
+
+	start_sensor_polling();
 
 #if LGW_AUTOSTART_ENABLE == 1
 	puts("INFO: Starting the gateway ...");

@@ -17,6 +17,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <math.h>
 
 #include "mutex.h"
 #include "ztimer.h"
@@ -309,13 +310,11 @@ bool gps_get_fix(void) {
 
 	if (!has_sentence_gsa) {
 		mutex_unlock(&gps_mutex);
-		printf("no sentence");
 		return false;
 	}
 
 	if (sentence_gsa.fix_type == MINMEA_GPGSA_FIX_NONE) {
 		mutex_unlock(&gps_mutex);
-		printf("none");
 		return false;
 	}
 
@@ -371,6 +370,7 @@ bool gps_get_position(float *latitude, float *longitude, float *altitude) {
 	}
 
 	if (!has_sentence_gga) {
+		*altitude = NAN;
 		mutex_unlock(&gps_mutex);
 		return true;
 	}
