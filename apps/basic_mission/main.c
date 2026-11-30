@@ -15,9 +15,6 @@
 #include <math.h>
 //#include "riotbuild.h"
 
-#include "phydat.h"
-#include "saul.h"
-#include "saul_reg.h"
 #include "thread.h"
 
 // enable to start to gateway
@@ -38,6 +35,8 @@
 #include "mission.h"
 #include "ztimer.h"
 
+#include "clean_sensor_print.h"
+
 #if GPS_UART_ENABLE == 1
 #include "gps_uart.h"
 #include "parse_nmea.h"
@@ -51,9 +50,19 @@
 #include "zoi.h"
 #endif
 
+// SENSORS FOR THE MISSION
+#include "../../modules/bme680_protoseed/include/bme680_protoseed.h"
+#include "../../modules/mpu6050/include/mpu6050.h"
+#include "../../modules/mcp9808/include/mcp9808.h"
+
 #define SENSOR_POLL_PERIOD_SECONDS 10
 
 static char sensor_poll_stack[THREAD_STACKSIZE_MAIN];
+
+// SENSORS
+bme680_t dev;
+mcp9808_t mcp;
+mpu6050_t imu;
 
 static void print_gnss_measurements(void)
 {
@@ -101,32 +110,10 @@ static void *sensor_poll_thread(void *arg)
 
 	while (1) {
 		puts("\nINFO: Sensor measurements");
-		unsigned int sensor_count = 0;
-		unsigned int device_index = 0;
-		for (saul_reg_t *dev = saul_reg; dev != NULL; dev = dev->next) {
-			if ((dev->driver->type & SAUL_CAT_MASK) == SAUL_CAT_SENSE) {
-				phydat_t data;
-				int dim = saul_reg_read(dev, &data);
-				const char *name = (dev->name != NULL) ? dev->name : "(unnamed)";
-				printf("  #%u %s: ", device_index, name);
-				if (dim <= 0) {
-					printf("ERROR: sensor read failed (%d)\n", dim);
-				}
-				else if (dim > (int)PHYDAT_DIM) {
-					printf("ERROR: unexpected data dimension (%d)\n", dim);
-				}
-				else {
-					phydat_dump(&data, (uint8_t)dim);
-				}
-				sensor_count++;
-			}
-			device_index++;
-		}
-
-		if (sensor_count == 0) {
-			puts("WARN: No SAUL sensors are registered");
-		}
 		print_gnss_measurements();
+		print_bme(&dev);
+		print_mcp(&mcp);
+		print_mpu(&imu);
 		ztimer_sleep(ZTIMER_SEC, SENSOR_POLL_PERIOD_SECONDS);
 	}
 
@@ -151,93 +138,42 @@ static void start_sensor_polling(void)
 	}
 }
 
-//#define NO_SHELL 1
+int init_all_sensors_mission(void) {
+	puts("\n=== INIT MODULE BME680_PROTOSEED (CALIBRATION INITIALE SOL) ===");
 
-#if defined(MODULE_STTS751) || defined(STTS751_CORECELL_I2C_ADDR)
-
-#include "stts751.h"
-#include "stts751_params.h"
-
-#include "board.h"
-
-// STTS751 temperature sensors
-static const stts751_params_t stts751_params_up4[] =
-{
-	    {
-	        .i2c_dev = STTS751_PARAM_I2C_DEV,
-	        .i2c_addr = STTS751_CORECELL_I2C_ADDR,
-	    },
-#ifdef BOARD_THINGSAT_UP4
-	    {
-	        .i2c_dev = STTS751_PARAM_I2C_DEV,
-	        .i2c_addr = STTS751_TOP_LEFT_I2C_ADDR,
-	    },
-	    {
-	        .i2c_dev = STTS751_PARAM_I2C_DEV,
-	        .i2c_addr = STTS751_BOTTOM_LEFT_I2C_ADDR,
-	    },
-	    {
-	        .i2c_dev = STTS751_PARAM_I2C_DEV,
-	        .i2c_addr = STTS751_BOTTOM_RIGHT_I2C_ADDR,
-	    },
-#endif
-};
-
-#ifdef BOARD_THINGSAT_UP4
-static stts751_t stts751_top_left;
-static stts751_t stts751_bottom_left;
-static stts751_t stts751_botton_right;
-#endif
-static stts751_t stts751_corecell;
-
-stts751_t* p_stts751_corecell = &stts751_corecell;
-
-
-int sensors_init_all(void) {
-
-    if (stts751_init(&stts751_corecell, &stts751_params_up4[0]) != 0) {
-        puts("stts751_corecell: Initialization failed!");
-        return 1;
+    if (bme680_protoseed_init(&dev) != BME680_OK) {
+        puts("Init error BME680 (0x76)");
+        return -1;
     }
-#ifdef BOARD_THINGSAT_UP4
-    if (stts751_init(&stts751_top_left, &stts751_params_up4[1]) != 0) {
-        puts("stts751_top_left: Initialization failed!");
-        return 1;
-    }
-    if (stts751_init(&stts751_bottom_left, &stts751_params_up4[2]) != 0) {
-        puts("stts751_bottom_left: Initialization failed!");
-        return 1;
-    }
-    if (stts751_init(&stts751_botton_right, &stts751_params_up4[3]) != 0) {
-        puts("stts751_botton_right: Initialization failed!");
-        return 1;
-    }
-#endif
-    puts("STTS751 initializations done");
+    printf("Calib T (via MCP9808) : %+.2f deg C | Calib P (ref %.2f hPa) : / %.4f\n",
+           (double)bme680_protoseed_get_temp_offset(),
+           (double)BME680_INIT_REF_PRESS_HPA,
+           (double)bme680_protoseed_get_press_scale());
 
-    return 0;
+
+	
+    puts("\n=== INIT TEMPERATURE SENSOR MCP9808 (0x18) ===");
+
+    if (mcp9808_init(&mcp, I2C_DEV(0), MCP9808_ADDR) == 0) {
+        puts("MCP9808 identifie (Manuf=0x0054, Dev=0x0400)");
+    } else {
+        puts("Init error MCP9808 (0x18)");
+		return -1;
+    }
+
+
+	puts("\n=== INIT MPU-6050 : ACCEL (m/s2) & GYRO (deg and deg/s) ===");
+
+	uint8_t who_am_i = 0;
+
+    if (mpu6050_init(&imu, I2C_DEV(0), MPU6050_ADDR, &who_am_i) == 0) {
+        printf("MPU-6050 detected ! WHO_AM_I = 0x%02X\n", who_am_i);
+    } else {
+        printf("Erreur init MPU-6050 (addr=0x%02X)\n", MPU6050_ADDR);
+    }
+
+	return 0;
 }
-
-int sensors_get_all_temp(int argc, char **argv)
-{
-    (void) argc;
-    (void) argv;
-
-    double temp;
-    temp = stts751_get_temperature(&stts751_corecell);
-    printf("stts751_corecell: Temperature: %d.%d C\n", (uint8_t)temp, (uint8_t)(temp * 10) % 10);
-#ifdef BOARD_THINGSAT_UP4
-    temp = stts751_get_temperature(&stts751_top_left);
-    printf("stts751_top_left: Temperature: %d.%d C\n", (uint8_t)temp, (uint8_t)(temp * 10) % 10);
-    temp = stts751_get_temperature(&stts751_bottom_left);
-    printf("stts751_bottom_left: Temperature: %d.%d C\n", (uint8_t)temp, (uint8_t)(temp * 10) % 10);
-    temp = stts751_get_temperature(&stts751_botton_right);
-    printf("stts751_botton_right: Temperature: %d.%d C\n", (uint8_t)temp, (uint8_t)(temp * 10) % 10);
-#endif
-
-    return 0;
-}
-#endif
 
 #ifndef NO_SHELL
 static const shell_command_t shell_commands[] = { { "git", "Show git info",
@@ -266,11 +202,13 @@ int main(void) {
 
 
 	puts("=========================================");
-	puts("Thingsat :: Basic Mission");
+	puts("PEPS :: Basic Mission");
 	puts("Copyright (c) 2021-2026 GINP UGA CSUG LIG");
 	puts("=========================================");
 
 	puts("\nBOARD:        " RIOT_BOARD "\n");
+
+	puts("\nPEPS Mission - Commande entreprise 26\n");
 
 #if PROD == 1
 	puts("INFO: Production mode\n");
@@ -309,11 +247,10 @@ int main(void) {
 
 	print_i2c();
 
-// Sensors sections
+	// Sensors sections
+	init_all_sensors_mission();
 
-#if defined(MODULE_STTS751) || defined(STTS751_CORECELL_I2C_ADDR)
-	sensors_init_all();
-#endif
+
 
 
 #if ZOI_ENABLE == 1
@@ -367,15 +304,9 @@ int main(void) {
 
 	// TODO run commands
 	// rtc gettime
-	// saul 
-	// saul read jc42 
 	// tle
 
 	//	shell_handle_input_line(shell_commands,"rtc gettime");
-	shell_handle_input_line(shell_commands,"saul");
-#ifdef BOARD_NUCLEO_L432KC_INISAT
-	//	shell_handle_input_line(shell_commands,"saul read jc42");
-#endif
 	shell_run(shell_commands, line_buf, SHELL_DEFAULT_BUFSIZE);
 
 #endif

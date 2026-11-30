@@ -197,16 +197,30 @@ include Makefile.ranging.mk
 # Sensors
 # -----------------------------
 
-USEMODULE += saul_default
-#USEMODULE += senml_saul
-USEMODULE += senml_phydat
 USEMODULE += printf_float
 
 
-ifeq ($(BOARD),nucleo-l432kc-inisat)
-USEMODULE += jc42
-endif
+# -----------------------------
+# BME680
+# -----------------------------
 
+USEMODULE += bme680_protoseed
+USEMODULE += printf_float
+
+CFLAGS += -DBME680_PARAM_I2C_ADDR=0x76
+CFLAGS += -DBME680_FLOAT_POINT_COMPENSATION
+
+# -----------------------------
+# MPU6050
+# -----------------------------
+
+USEMODULE += mpu6050
+
+# -----------------------------
+# MCP9808
+# -----------------------------
+
+USEMODULE += mcp9808
 
 # https://www.st.com/resource/en/data_brief/x-nucleo-iks01a3.pdf
 ifeq ($(IKS01A3),yes)
@@ -245,9 +259,6 @@ CFLAGS_DBG =
 ifeq ($(NO_SHELL),1)
 CFLAGS += -DNO_SHELL=1
 endif
-
-# include and auto-initialize all available sensors
-#USEMODULE += saul_default
 
 # -----------------------------
 # Flags 
