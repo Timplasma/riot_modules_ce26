@@ -291,6 +291,21 @@ static bool _set_phy_payload_telemetry_v2(uint8_t *phypayload,
 	DEBUG("INFO: set fpayload for telemetry v2 (devaddr=%8lx fport=%d size=%d)\n",
 			devaddr, fPort, *phypayload_size);
 
+#if TELEMETRY_V2_DEBUG_PRINT == 1
+	/* Test : decode these lines with decoder/tools/decode_frame.js */
+	printf("TLMV2 devaddr=%08lx fcnt=%lu fport=%u sf=%u frm=",
+			(unsigned long)devaddr, (unsigned long)_fCntUp, fPort,
+			(unsigned)MISSION_TELEMETRY_SF);
+	for (unsigned i = 0; i < fpayload_size; i++) {
+		printf("%02x", fpayload[i]);
+	}
+	printf(" phy=");
+	for (unsigned i = 0; i < *phypayload_size; i++) {
+		printf("%02x", phypayload[i]);
+	}
+	puts("");
+#endif
+
 	_fCntUp++;
 
 	return true;

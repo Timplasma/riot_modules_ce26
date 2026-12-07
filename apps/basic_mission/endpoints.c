@@ -52,9 +52,11 @@ bool set_endpoint(void) {
 	}
 
 	if (lgw_sx130x_endpoint == NULL) {
+		/* print the EUI read from the SX130x (the endpoint is NULL here) :
+		 * add it to the endpoints include file to be able to transmit */
 		printf("ERROR: no endpoint defined for SX130x EUI (%08lX%08lX)\n",
-				(uint32_t)(lgw_sx130x_endpoint->deveui>>32),
-				(uint32_t)(lgw_sx130x_endpoint->deveui&0xFFFFFFFF)
+				(uint32_t)(gweui>>32),
+				(uint32_t)(gweui&0xFFFFFFFF)
 				);
 		return false;
 	} else {

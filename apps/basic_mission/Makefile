@@ -247,7 +247,20 @@ endif
 # OpenLog https://github.com/CampusIoT/tutorial/blob/master/openlogger/README.md
 OPENLOG_BAUDRATE ?= 115200
 CFLAGS += -DSTDIO_UART_BAUDRATE=$(OPENLOG_BAUDRATE)
+
+# Console (stdio) target
+#   STDIO_TARGET=null  : no console, UART 0 is reserved for the PEPS (default)
+#   STDIO_TARGET=uart0 : console on UART 0 / ST-Link USB (tests with simulated PEPS data)
+#   STDIO_TARGET=ra    : console on UART 1 towards the Raspberry Pi (Ra) ; needs GPS_I2C_ENABLE=1
+STDIO_TARGET ?= null
+ifeq ($(STDIO_TARGET),null)
 USEMODULE += stdio_null
+else ifeq ($(STDIO_TARGET),ra)
+ifneq ($(GPS_I2C_ENABLE),1)
+$(error STDIO_TARGET=ra uses UART 1 : the GNSS must be read over I2C (GPS_I2C_ENABLE=1))
+endif
+CFLAGS += -DSTDIO_UART_DEV=UART_DEV\(1\)
+endif
 
 #USEMODULE += periph_rtc
 

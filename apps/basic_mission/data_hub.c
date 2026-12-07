@@ -172,26 +172,68 @@ void data_hub_update_mcp(int32_t temperature_centi_c)
 	mutex_unlock(&_lock);
 }
 
+void data_hub_update_peps_full(const data_hub_peps_t *peps)
+{
+	if (peps == NULL) {
+		return;
+	}
+	mutex_lock(&_lock);
+	_peps.battery_bus_mv = peps->battery_bus_mv;
+	_peps.battery_shunt_uv = peps->battery_shunt_uv;
+	_peps.battery_current_ma = peps->battery_current_ma;
+	_peps.battery_power_mw = peps->battery_power_mw;
+	_peps.solar_bus_mv = peps->solar_bus_mv;
+	_peps.solar_current_ma = peps->solar_current_ma;
+	_peps.solar_power_mw = peps->solar_power_mw;
+	_peps.temperature_centi_c = peps->temperature_centi_c;
+	_peps.states = peps->states;
+	_peps.error_mask = peps->error_mask;
+	_peps.src.valid = true;
+	_peps.src.time_s = ztimer_now(ZTIMER_SEC);
+	mutex_unlock(&_lock);
+}
+
 void data_hub_update_peps(const peps_telemetry_t *tm)
 {
 	if (tm == NULL || !tm->valid) {
 		return;
 	}
-	mutex_lock(&_lock);
-	_peps.battery_bus_mv = _clamp_u16(tm->battery_bus_mv);
-	_peps.battery_current_ma = tm->battery_current_ma;
-	_peps.solar_bus_mv = tm->solar_bus_mv;
-	_peps.solar_current_ma = tm->solar_current_ma;
-	_peps.temperature_centi_c = _clamp_i16(tm->temperature_centi_c);
-	_peps.error_mask = tm->error_mask;
-	/* Not provided by peps_telemetry_t yet (agreed format to be applied) */
-	_peps.battery_shunt_uv = NA_I32;
-	_peps.battery_power_mw = NA_I32;
-	_peps.solar_power_mw = NA_I32;
-	_peps.states = NA_U8;
-	_peps.src.valid = true;
-	_peps.src.time_s = ztimer_now(ZTIMER_SEC);
-	mutex_unlock(&_lock);
+	const data_hub_peps_t peps = {
+		.battery_bus_mv = _clamp_u16(tm->battery_bus_mv),
+		.battery_current_ma = tm->battery_current_ma,
+		.solar_bus_mv = tm->solar_bus_mv,
+		.solar_current_ma = tm->solar_current_ma,
+		.temperature_centi_c = _clamp_i16(tm->temperature_centi_c),
+		.error_mask = tm->error_mask,
+		/* Not provided by peps_telemetry_t yet (agreed format to be applied) */
+		.battery_shunt_uv = NA_I32,
+		.battery_power_mw = NA_I32,
+		.solar_power_mw = NA_I32,
+		.states = NA_U8,
+	};
+	data_hub_update_peps_full(&peps);
+}
+
+void data_hub_update_peps_test(void)
+{
+	static uint32_t n = 0;
+
+	const uint16_t bus_mv = (uint16_t)(3700 + (n % 50));	/* 3700 .. 3749 mV */
+	const int32_t current_ma = 70 + (int32_t)(n % 10);		/* 70 .. 79 mA */
+	const data_hub_peps_t peps = {
+		.battery_bus_mv = bus_mv,
+		.battery_shunt_uv = 7610,
+		.battery_current_ma = current_ma,
+		.battery_power_mw = (int32_t)bus_mv * current_ma / 1000,
+		.solar_bus_mv = 3100,
+		.solar_current_ma = 120,
+		.solar_power_mw = 372,
+		.temperature_centi_c = 2306,						/* 23.06 degC */
+		.states = (1U << 4) | (0U << 2) | 2U,				/* payload=1, solar=0, discharge=2 */
+		.error_mask = (n % 10 == 9) ? 0x04 : 0x00,			/* TMP102 error 1 time out of 10 */
+	};
+	n++;
+	data_hub_update_peps_full(&peps);
 }
 
 /* ------------------------------------------------------------ block */

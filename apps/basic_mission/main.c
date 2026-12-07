@@ -54,6 +54,10 @@
 #ifndef PEPS_TELEMETRY_POLL_ENABLE
 #define PEPS_TELEMETRY_POLL_ENABLE	0
 #endif
+/* Test : simulated PEPS data instead of the PEPS link (Makefile.mission.mk) */
+#ifndef PEPS_TEST_DATA
+#define PEPS_TEST_DATA				0
+#endif
 #ifndef PEPS_UART_DEV
 #define PEPS_UART_DEV				UART_DEV(0)
 #endif
@@ -169,7 +173,10 @@ static void *sensor_poll_thread(void *arg)
 			puts("Erreur lecture I2C MPU-6050");
 		}
 
-#if PEPS_TELEMETRY_POLL_ENABLE == 1
+#if PEPS_TEST_DATA == 1
+		/* Test : simulated PEPS data (agreed 30-byte format) */
+		data_hub_update_peps_test();
+#elif PEPS_TELEMETRY_POLL_ENABLE == 1
 		peps_telemetry_t peps_tm;
 		if (peps_request_telemetry(&peps_tm)) {
 			data_hub_update_peps(&peps_tm);
@@ -342,10 +349,15 @@ int main(void) {
 #if GPS_UART_ENABLE == 1
 	puts("INFO: Starting the GNSS parsing ...");
 
+#if GPS_I2C_ENABLE == 1
+	// NMEA sentences are read over I2C (eg XA1110 at 0x10) instead of UART
+	gps_i2c_start();
+#else
 	printf("GPS_UART_DEV: %d\n", GPS_UART_DEV);
 	printf("GPS_BAUDRATE: %d\n", GPS_BAUDRATE);
 	// gps_start(GPS_UART_DEV,GPS_UART_BAUDRATE);
 	gps_start(GPS_UART_DEV, GPS_BAUDRATE);
+#endif
 #else
 	puts("WARN: No GNSS module");
 #endif

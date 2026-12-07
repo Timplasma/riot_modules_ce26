@@ -50,12 +50,41 @@ void data_hub_update_imu(const int32_t accel_cms2[3], const int32_t gyro_ddps[3]
 void data_hub_update_mcp(int32_t temperature_centi_c);
 
 /**
- * @brief Store a PEPS telemetry (UART 0)
+ * @brief PEPS telemetry in the agreed format (Budget_Donnees.xlsx, 30 bytes)
+ */
+typedef struct {
+	uint16_t battery_bus_mv;
+	int32_t battery_shunt_uv;
+	int32_t battery_current_ma;
+	int32_t battery_power_mw;
+	int32_t solar_bus_mv;
+	int32_t solar_current_ma;
+	int32_t solar_power_mw;
+	int16_t temperature_centi_c;
+	uint8_t states;			/* (payload << 4) | (solar << 2) | discharge */
+	uint8_t error_mask;
+} data_hub_peps_t;
+
+/**
+ * @brief Store a PEPS telemetry in the agreed format
+ */
+void data_hub_update_peps_full(const data_hub_peps_t *peps);
+
+/**
+ * @brief Store a PEPS telemetry received by peps_link (UART 0)
  *
  * The fields of the agreed PEPS format that peps_telemetry_t does not
  * provide yet (shunt voltage, powers, states) are sent as "not available".
  */
 void data_hub_update_peps(const peps_telemetry_t *tm);
+
+/**
+ * @brief Store simulated PEPS test data (PEPS_TEST_DATA=1)
+ *
+ * Known values, slowly varying at each call, to check the whole chain
+ * (TELEMETRY v2 -> radio -> decoder.js) before the PEPS is connected.
+ */
+void data_hub_update_peps_test(void);
 
 /**
  * @brief Build the sensor block v1 (TELEMETRY_V2_SENSOR_BLOCK_SIZE bytes)
