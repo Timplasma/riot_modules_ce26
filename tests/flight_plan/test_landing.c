@@ -8,6 +8,7 @@ int main(void)
 
 	CHECK(test_reach_ascent(0U, &launch_ms));
 	sample = test_sample(test_pressure_at_altitude(20050.0f));
+	sample.gps_altitude_m = 20130.0f;
 	CHECK(flight_plan_update(&sample, launch_ms + 3600000U) ==
 	      FLIGHT_EVENT_PASSIVATION_REQUIRED);
 

@@ -16,9 +16,10 @@ int main(void)
 	sample = test_sample(1013.25f);
 	CHECK(flight_plan_update(&sample, 15000U) == FLIGHT_EVENT_NONE);
 	CHECK(flight_plan_update(&sample, 24999U) == FLIGHT_EVENT_NONE);
+	CHECK(flight_plan_update(&sample, 25000U) == FLIGHT_EVENT_NONE);
 	test_snapshot(&snapshot);
 	CHECK(snapshot.phase == FLIGHT_PHASE_THINGSAT_CONFIG);
-	CHECK(flight_plan_update(&sample, 25000U) == FLIGHT_EVENT_SENSORS_READY);
+	CHECK(flight_plan_update(&sample, 35000U) == FLIGHT_EVENT_SENSORS_READY);
 
 	CHECK(test_reach_prelaunch(0U));
 	flight_plan_init(0U);

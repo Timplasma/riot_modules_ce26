@@ -23,8 +23,10 @@ static inline flight_sensor_data_t test_sample(float pressure_hpa)
 		.bme_valid = true,
 		.imu_valid = true,
 		.gps_fix_valid = true,
+		.gps_altitude_valid = true,
 		.pressure_hpa = pressure_hpa,
 		.temperature_c = 20.0f,
+		.gps_altitude_m = 80.0f,
 		.accel_x_m_s2 = 0.0f,
 		.accel_y_m_s2 = 0.0f,
 		.accel_z_m_s2 = 9.81f,
@@ -57,15 +59,23 @@ static inline bool test_reach_prelaunch(uint32_t start_ms)
 		return false;
 	}
 	if (flight_plan_update(&sample, start_ms + 30000U) !=
+	    FLIGHT_EVENT_NONE) {
+		return false;
+	}
+	if (flight_plan_update(&sample, start_ms + 40000U) !=
+	    FLIGHT_EVENT_NONE) {
+		return false;
+	}
+	if (flight_plan_update(&sample, start_ms + 50000U) !=
 	    FLIGHT_EVENT_SENSORS_READY) {
 		return false;
 	}
-	if (flight_plan_update(&sample, start_ms + 30001U) !=
+	if (flight_plan_update(&sample, start_ms + 60000U) !=
 	    FLIGHT_EVENT_PEPS_SKIPPED) {
 		return false;
 	}
 
-	(void)flight_plan_update(&sample, start_ms + 30002U);
+	(void)flight_plan_update(&sample, start_ms + 70000U);
 	return true;
 }
 
@@ -76,7 +86,8 @@ static inline bool test_reach_ascent(uint32_t start_ms, uint32_t *launch_ms)
 	}
 
 	flight_sensor_data_t sample = test_sample(test_pressure_at_altitude(60.0f));
-	*launch_ms = start_ms + 40002U;
+	sample.gps_altitude_m = 140.0f;
+	*launch_ms = start_ms + 80000U;
 	return flight_plan_update(&sample, *launch_ms) == FLIGHT_EVENT_TAKEOFF;
 }
 

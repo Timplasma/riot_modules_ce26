@@ -6,7 +6,7 @@ APP_DIR := ../../apps/basic_mission
 CPPFLAGS += -Isupport -I$(APP_DIR)
 TEST_NAMES := test_happy_path test_all_phases test_sensor_faults \
 	test_takeoff_faults test_passivation test_landing test_time_wrap \
-	test_api_edges
+	test_api_edges test_gps_fusion
 TEST_BINS := $(addprefix $(BUILD_DIR)/,$(TEST_NAMES))
 
 .PHONY: all test clean

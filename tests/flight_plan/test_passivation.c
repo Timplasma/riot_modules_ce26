@@ -8,6 +8,7 @@ int main(void)
 
 	CHECK(test_reach_ascent(0U, &launch_ms));
 	sample = test_sample(test_pressure_at_altitude(19999.0f));
+	sample.gps_altitude_m = 20079.0f;
 	CHECK(flight_plan_update(&sample, launch_ms + 3599999U) == FLIGHT_EVENT_NONE);
 	CHECK(flight_plan_update(&sample, launch_ms + 3600000U) == FLIGHT_EVENT_NONE);
 	test_snapshot(&snapshot);
@@ -15,6 +16,7 @@ int main(void)
 	CHECK(!snapshot.passivation_required);
 
 	sample.pressure_hpa = test_pressure_at_altitude(20001.0f);
+	sample.gps_altitude_m = 20081.0f;
 	CHECK(flight_plan_update(&sample, launch_ms + 3600001U) ==
 	      FLIGHT_EVENT_PASSIVATION_REQUIRED);
 	test_snapshot(&snapshot);
