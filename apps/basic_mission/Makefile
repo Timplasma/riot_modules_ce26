@@ -247,6 +247,7 @@ endif
 # OpenLog https://github.com/CampusIoT/tutorial/blob/master/openlogger/README.md
 OPENLOG_BAUDRATE ?= 115200
 CFLAGS += -DSTDIO_UART_BAUDRATE=$(OPENLOG_BAUDRATE)
+USEMODULE += stdio_null
 
 #USEMODULE += periph_rtc
 
