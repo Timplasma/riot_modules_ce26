@@ -55,9 +55,14 @@
 #define GPS_I2C_BUSY_POLL_MS    (5U)
 #endif
 
-/* Number of bytes read per I2C transaction */
+/* Number of bytes read per I2C transaction (buffer on the thread stack) */
 #ifndef GPS_I2C_CHUNK_SIZE
-#define GPS_I2C_CHUNK_SIZE      (128U)
+#define GPS_I2C_CHUNK_SIZE      (64U)
+#endif
+
+/* Stack of the reader thread : parse_nmea() only, no float printf (RAM is tight) */
+#ifndef GPS_I2C_THREAD_STACKSIZE
+#define GPS_I2C_THREAD_STACKSIZE    (THREAD_STACKSIZE_DEFAULT)
 #endif
 
 /* Lower priority than main: the I2C driver busy-waits and parsing is not time critical */
@@ -65,7 +70,7 @@
 #define GPS_I2C_THREAD_PRIO     (THREAD_PRIORITY_MAIN + 1)
 #endif
 
-static char _gps_i2c_stack[THREAD_STACKSIZE_MAIN];
+static char _gps_i2c_stack[GPS_I2C_THREAD_STACKSIZE];
 static kernel_pid_t _gps_i2c_pid = KERNEL_PID_UNDEF;
 
 /* Statistics (written by the GNSS I2C thread, read by the shell) */

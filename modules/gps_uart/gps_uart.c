@@ -39,7 +39,12 @@
 #define SHELL_BUFSIZE       (128U)
 #endif
 #ifndef UART_BUFSIZE
+#if GPS_I2C_ENABLE == 1
+/* GNSS read over I2C (gps_i2c.c) : the UART reader is never started (saves RAM) */
+#define UART_BUFSIZE        (16U)
+#else
 #define UART_BUFSIZE        (512U)
+#endif
 #endif
 
 #define PRINTER_PRIO        (THREAD_PRIORITY_MAIN - 1)
@@ -71,7 +76,12 @@ typedef struct {
 static uart_ctx_t ctx[UART_NUMOF];
 
 static kernel_pid_t printer_pid;
+#if GPS_I2C_ENABLE == 1
+/* GNSS read over I2C (gps_i2c.c) : the UART reader thread is never started (saves RAM) */
+static char printer_stack[16];
+#else
 static char printer_stack[THREAD_STACKSIZE_MAIN / 2];
+#endif
 
 static bool test_mode;
 
@@ -242,6 +252,13 @@ static void _gnss_pps_int_init(void){
 
 int gps_start(const unsigned dev, const uint32_t baudrate)
 {
+#if GPS_I2C_ENABLE == 1
+    /* the UART reader buffers are not allocated: use gps_i2c_start() */
+    (void)dev;
+    (void)baudrate;
+    puts("ERROR: GNSS is read over I2C (GPS_I2C_ENABLE=1): UART reader disabled");
+    return 1;
+#endif
 #ifdef GPS_POWER_PIN
     printf("INFO: GPS Init power\n");
 	_gnss_power_init();
