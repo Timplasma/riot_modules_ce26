@@ -185,5 +185,26 @@ struct __attribute__((__packed__)) common_sensors {
 
 typedef struct common_sensors common_sensors_t;
 
+/*
+ * Maximum FRMPayload size (without FOpts) for the EU868 region, BW 125 kHz
+ * (LoRaWAN Regional Parameters, maximum N per data rate)
+ */
+#define LORAWAN_EU868_MAX_FPAYLOAD_SF7_SF8		(222U)
+#define LORAWAN_EU868_MAX_FPAYLOAD_SF9			(115U)
+#define LORAWAN_EU868_MAX_FPAYLOAD_SF10_SF12	(51U)
+
+/**
+ * @brief Maximum FRMPayload size (EU868, BW 125 kHz) for a spreading factor
+ */
+static inline uint8_t lorawan_eu868_max_fpayload(const uint8_t sf) {
+	if (sf <= 8) {
+		return LORAWAN_EU868_MAX_FPAYLOAD_SF7_SF8;
+	} else if (sf == 9) {
+		return LORAWAN_EU868_MAX_FPAYLOAD_SF9;
+	} else {
+		return LORAWAN_EU868_MAX_FPAYLOAD_SF10_SF12;
+	}
+}
+
 
 #endif // _LORAWAN_COMMON_PAYLOAD_H

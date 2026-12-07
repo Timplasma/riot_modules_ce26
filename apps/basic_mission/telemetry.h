@@ -28,4 +28,13 @@ bool telemetry_get_fpayload(
 		const uint8_t txpower
 );
 
+/**
+ * @brief Build the TELEMETRY v2 FPayload (header + latest sensor block)
+ *
+ * @param max_fpayload_size maximum FPayload size for the spreading factor used
+ *                          (see lorawan_eu868_max_fpayload())
+ */
+bool telemetry_v2_get_fpayload(uint8_t *fpayload, uint8_t *fpayload_size,
+		const uint8_t txpower, const uint8_t max_fpayload_size);
+
 #endif /* APPS_BASIC_MISSION_TELEMETRY_H_ */

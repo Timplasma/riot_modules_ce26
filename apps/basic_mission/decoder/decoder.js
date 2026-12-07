@@ -274,9 +274,9 @@ function decode_stat_lgw(bytes, res, idx, len) {
 	if(idx+2 > len) { return idx; }
 	res.rx_replay = readUInt16LE(bytes,idx);
 	idx += 2;
-	
+
 	if(idx+2 > len) { return idx; }
-	res.rx_replay = readUInt16LE(bytes,idx);
+	res.tx = readUInt16LE(bytes,idx);
 	idx += 2;
 	
 	if(idx+2 > len) { return idx; }
@@ -322,6 +322,10 @@ function getPayloadType(fPort) {
 	    return 'gnss';
 	  case 6:
 	    return 'stat';
+	  case 7:
+	    return 'telemetry_v2';
+	  case 8:
+	    return 'stat_v2';
 	  case 9:
 	    return 'tle';
 	  case 10:
@@ -890,6 +894,218 @@ function decodeStat(fPort, bytes) {
 	return res;
 }
 
+// common_status bit fields (GCC, little endian): tx_mode:2 (bits 0-1), rfu:4, ftime:1 (bit 6), fix:1 (bit 7)
+function decode_common_status(status, res) {
+	res.tx_mode = status & 0x03;
+	res.ftime = (status >> 6) & 0x01;
+	res.fix = (status >> 7) & 0x01;
+}
+
+// Flight-plan fields of TELEMETRY v2 : same encoding as TELEMETRY v1
+// (see decodeGNSSTelemetry) except the two altitudes, which are int32
+// (an int16 saturates at 32767 m). -2147483648 = not available.
+function decode_flight_status(bytes, res, idx) {
+	res.flight_phase = readUInt8(bytes, idx++);
+	res.flight_event = readUInt8(bytes, idx++);
+	res.flight_status = readUInt8(bytes, idx++);
+	res.flight_elapsed_s = readUInt32LE(bytes, idx);
+	idx += 4;
+	var baro = readInt32LE(bytes, idx);
+	idx += 4;
+	res.barometric_altitude_m = (baro === -2147483648) ? null : baro;
+	var p = readUInt16LE(bytes, idx);
+	idx += 2;
+	res.pressure_hpa = (p === 65535) ? null : p / 10;
+	var t = readInt16LE(bytes, idx);
+	idx += 2;
+	res.temperature_c = (t === -32768) ? null : t / 100;
+	var est = readInt32LE(bytes, idx);
+	idx += 4;
+	res.estimated_altitude_m = (est === -2147483648) ? null : est;
+
+	var phases = [
+		"GROUND_INIT", "THINGSAT_CONFIG", "PEPS_CONFIG", "PRELAUNCH_NOMINAL",
+		"ASCENT", "PASSIVATION_SEQUENCE", "DESCENT", "LANDING"
+	];
+	var events = [
+		"NONE", "SENSOR_CHECK_STARTED", "SENSORS_READY", "PEPS_SKIPPED",
+		"TAKEOFF", "PASSIVATION_REQUIRED", "LANDED"
+	];
+	res.flight_phase_name = phases[res.flight_phase] || "UNKNOWN";
+	res.flight_event_name = events[res.flight_event] || "UNKNOWN";
+	res.sensors_valid = (res.flight_status & 0x01) !== 0;
+	res.gps_fix_valid = (res.flight_status & 0x02) !== 0;
+	res.passivation_required = (res.flight_status & 0x04) !== 0;
+	res.passivation_executed = (res.flight_status & 0x08) !== 0;
+	res.peps_config_skipped = (res.flight_status & 0x10) !== 0;
+	res.fused_altitude_valid = (res.flight_status & 0x20) !== 0;
+	return idx;
+}
+
+// "Not available" values of the sensor block are decoded as null
+function na_i16(v, scale) { return (v === -32768) ? null : v / scale; }
+function na_u16(v, scale) { return (v === 0xFFFF) ? null : v / scale; }
+function na_i32(v) { return (v === -2147483648) ? null : v; }
+function na_u32(v, scale) { return (v === 0xFFFFFFFF) ? null : v / scale; }
+function na_u8(v) { return (v === 0xFF) ? null : v; }
+
+// Sensor block v1 (58 bytes), see data_hub.c and lorawan_telemetry_payload.h
+function decode_sensor_block_v1(bytes, idx, len) {
+	var s = {};
+	if(len < 58) {
+		s.error = "invalid_sensor_block_size";
+		return s;
+	}
+	s.block_version = readUInt8(bytes, idx++);
+	var mask = readUInt8(bytes, idx++);
+	s.peps_valid = (mask & 0x01) !== 0;
+	s.bme_valid = (mask & 0x02) !== 0;
+	s.imu_valid = (mask & 0x04) !== 0;
+	s.mcp_valid = (mask & 0x08) !== 0;
+	s.age_peps_s = na_u8(readUInt8(bytes, idx++));
+	s.age_bme_s = na_u8(readUInt8(bytes, idx++));
+	s.age_imu_s = na_u8(readUInt8(bytes, idx++));
+	s.age_mcp_s = na_u8(readUInt8(bytes, idx++));
+
+	var peps = {};
+	peps.battery_bus_mv = na_u16(readUInt16LE(bytes, idx), 1); idx += 2;
+	peps.battery_shunt_uv = na_i32(readInt32LE(bytes, idx)); idx += 4;
+	peps.battery_current_ma = na_i32(readInt32LE(bytes, idx)); idx += 4;
+	peps.battery_power_mw = na_i32(readInt32LE(bytes, idx)); idx += 4;
+	peps.solar_bus_mv = na_i32(readInt32LE(bytes, idx)); idx += 4;
+	peps.solar_current_ma = na_i32(readInt32LE(bytes, idx)); idx += 4;
+	peps.solar_power_mw = na_i32(readInt32LE(bytes, idx)); idx += 4;
+	peps.temperature_c = na_i16(readInt16LE(bytes, idx), 100); idx += 2;
+	var states = readUInt8(bytes, idx++);
+	peps.states = na_u8(states);
+	if(peps.states !== null) {
+		peps.payload_state = (states >> 4) & 0x03;
+		peps.solar_state = (states >> 2) & 0x03;
+		peps.discharge_state = states & 0x03;
+	}
+	peps.error_mask = na_u8(readUInt8(bytes, idx++));
+	s.peps = peps;
+
+	var bme = {};
+	bme.temperature_c = na_i16(readInt16LE(bytes, idx), 100); idx += 2;
+	bme.pressure_hpa = na_u32(readUInt32LE(bytes, idx), 100); idx += 4;
+	bme.humidity_pct = na_u16(readUInt16LE(bytes, idx), 100); idx += 2;
+	s.bme = bme;
+
+	var imu = {};
+	imu.accel_x_mg = na_i16(readInt16LE(bytes, idx), 1); idx += 2;
+	imu.accel_y_mg = na_i16(readInt16LE(bytes, idx), 1); idx += 2;
+	imu.accel_z_mg = na_i16(readInt16LE(bytes, idx), 1); idx += 2;
+	imu.gyro_x_dps = na_i16(readInt16LE(bytes, idx), 10); idx += 2;
+	imu.gyro_y_dps = na_i16(readInt16LE(bytes, idx), 10); idx += 2;
+	imu.gyro_z_dps = na_i16(readInt16LE(bytes, idx), 10); idx += 2;
+	s.imu = imu;
+
+	s.mcp_temperature_c = na_i16(readInt16LE(bytes, idx), 100); idx += 2;
+	return s;
+}
+
+// See TelemetryV2Header in lorawan_telemetry_payload.h (47 bytes) + sensor block v1
+function decodeTelemetryV2(fPort, bytes) {
+
+	var len = bytes.length;
+
+	if(len < 47) {
+		return { "error": "invalid_size" };
+	}
+
+	var res = {};
+
+	var idx = 0;
+
+	res.version = readUInt8(bytes,idx);
+	idx += 1;
+	if(res.version !== 1) {
+		res.error = "unsupported_version";
+		return res;
+	}
+
+	res.status = readUInt8(bytes,idx);
+	idx += 1;
+	decode_common_status(res.status, res);
+
+	res.txpower = readUInt8(bytes,idx);
+	idx += 1;
+
+	res.localtime = readUInt32LE(bytes,idx);
+	idx += 4;
+
+	idx = decode_common_location(bytes, res, idx, len);
+
+	idx = decode_common_location_extra(bytes, res, idx, len);
+
+	idx = decode_flight_status(bytes, res, idx);
+
+	res.sensors_age = readUInt16LE(bytes,idx);
+	idx += 2;
+	if(res.sensors_age === 0xFFFF) {
+		res.sensors_age = null; // no sensor received yet
+	}
+
+	var sensors_len = readUInt8(bytes,idx);
+	idx += 1;
+	if(idx + sensors_len > len) {
+		res.error = "truncated_sensors";
+		sensors_len = len - idx;
+	}
+	res.sensors_len = sensors_len;
+
+	var hex = "";
+	for(var i = 0; i < sensors_len; i++) {
+		var b = bytes[idx + i] & 0xFF;
+		hex += (b < 16 ? "0" : "") + b.toString(16);
+	}
+	res.sensors_hex = hex;
+
+	if(sensors_len > 0) {
+		var block_version = readUInt8(bytes, idx);
+		if(block_version === 1) {
+			res.sensors = decode_sensor_block_v1(bytes, idx, sensors_len);
+		} else {
+			res.sensors = { "error": "unsupported_sensor_block_version", "block_version": block_version };
+		}
+	}
+
+	return res;
+}
+
+// See StatV2Payload in lorawan_stat_payload.h : STAT without the ranging statistics
+function decodeStatV2(fPort, bytes) {
+
+	var len = bytes.length;
+
+	if(len < 10) {
+		return { "error": "invalid_size" };
+	}
+
+	var res = {};
+
+	var idx = 0;
+
+	idx = decode_common_tx(bytes, res, idx, len);
+	if(idx > len) { return res; }
+	decode_common_status(res.status, res);
+
+	idx = decode_common_time(bytes, res, idx, len);
+	if(idx > len) { return res; }
+
+	idx = decode_stat_lgw(bytes, res, idx, len);
+	if(idx > len) { return res; }
+
+	idx = decode_common_packed_location(bytes, res, idx, len);
+	if(idx > len) { return res; }
+
+	idx = decode_common_sensors(bytes, res, idx, len);
+	if(idx > len) { return res; }
+
+	return res;
+}
+
 function decodeXor(fPort, bytes) {
 	return { ratio : fPort - 64, buf: bytes };
 }
@@ -926,6 +1142,12 @@ function decodePayload(fPort, bytes) {
 		break;
 	  case 6:
 	    data = decodeStat(fPort, bytes);
+		break;
+	  case 7:
+	    data = decodeTelemetryV2(fPort, bytes);
+		break;
+	  case 8:
+	    data = decodeStatV2(fPort, bytes);
 		break;
 	  case 9:
 	    data = decodeTle(fPort, bytes);	    

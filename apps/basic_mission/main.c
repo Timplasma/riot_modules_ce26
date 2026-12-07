@@ -44,6 +44,22 @@
 #endif
 
 #include "git_utils.h"
+#include "data_hub.h"
+
+/*
+ * PEPS telemetry polling on UART 0 (Th <-- UART 0 --> PEPS).
+ * Disabled by default: UART 0 is the stdio UART unless stdio_null is used,
+ * and the PEPS start-up sequence is owned by the flight plan.
+ */
+#ifndef PEPS_TELEMETRY_POLL_ENABLE
+#define PEPS_TELEMETRY_POLL_ENABLE	0
+#endif
+#ifndef PEPS_UART_DEV
+#define PEPS_UART_DEV				UART_DEV(0)
+#endif
+#if PEPS_TELEMETRY_POLL_ENABLE == 1
+#include "peps_link.h"
+#endif
 #include "board.h"
 #include "i2c_scan.h"
 
@@ -121,6 +137,8 @@ static void *sensor_poll_thread(void *arg)
 			sample.bme_valid = true;
 			sample.pressure_hpa = bme_data.pressure_hpa;
 			sample.temperature_c = bme_data.temperature_c;
+			data_hub_update_bme(bme_data.temperature_c, bme_data.pressure_hpa,
+					    bme_data.humidity_pct);
 			print_bme(&bme_data);
 		}
 		else {
@@ -128,6 +146,7 @@ static void *sensor_poll_thread(void *arg)
 		}
 
 		if (mcp9808_read_centi_c(&mcp, &mcp_temperature_centi_c) == 0) {
+			data_hub_update_mcp(mcp_temperature_centi_c);
 			print_mcp(mcp_temperature_centi_c);
 		}
 		else {
@@ -139,11 +158,26 @@ static void *sensor_poll_thread(void *arg)
 			sample.accel_x_m_s2 = (float)imu_data.ax_cms2 / 100.0f;
 			sample.accel_y_m_s2 = (float)imu_data.ay_cms2 / 100.0f;
 			sample.accel_z_m_s2 = (float)imu_data.az_cms2 / 100.0f;
+			const int32_t accel_cms2[3] = { imu_data.ax_cms2, imu_data.ay_cms2,
+							imu_data.az_cms2 };
+			const int32_t gyro_ddps[3] = { imu_data.gx_ddeg, imu_data.gy_ddeg,
+						       imu_data.gz_ddeg };
+			data_hub_update_imu(accel_cms2, gyro_ddps);
 			print_mpu(&imu_data);
 		}
 		else {
 			puts("Erreur lecture I2C MPU-6050");
 		}
+
+#if PEPS_TELEMETRY_POLL_ENABLE == 1
+		peps_telemetry_t peps_tm;
+		if (peps_request_telemetry(&peps_tm)) {
+			data_hub_update_peps(&peps_tm);
+		}
+		else {
+			puts("PEPS : pas de telemetrie");
+		}
+#endif
 
 #if GPS_UART_ENABLE == 1
 		if (gps_get_fix() &&
@@ -340,6 +374,12 @@ int main(void) {
 
 #if ZOI_ENABLE == 1
 	zoi_init();
+#endif
+
+#if PEPS_TELEMETRY_POLL_ENABLE == 1
+	if (peps_link_init(PEPS_UART_DEV) != 0) {
+		puts("ERROR: PEPS link initialization failed");
+	}
 #endif
 
 	if (sensors_initialized) {

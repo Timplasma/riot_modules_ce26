@@ -19,6 +19,8 @@
 #define EWSS_PAYLOAD			4
 #define GNSS_PAYLOAD			5
 #define STAT_PAYLOAD			6
+#define TELEMETRY_V2_PAYLOAD	7	// GNSS telemetry + sensor block (MISSION_TELEMETRY_SF)
+#define STAT_V2_PAYLOAD			8	// STAT without ranging : robust GNSS (MISSION_STAT_SF)
 // TOOD secure time distribution with ED25519 signature
 
 #include "loragw_hal.h"

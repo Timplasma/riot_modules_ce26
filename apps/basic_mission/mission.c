@@ -263,6 +263,80 @@ static bool _set_phy_payload_stat(uint8_t *phypayload, uint8_t *phypayload_size)
 	return true;
 }
 
+/*
+ * TELEMETRY v2 : GNSS telemetry + latest sensor block
+ * Sent with MISSION_TELEMETRY_SF (the sensor block is sent only if it fits)
+ */
+static bool _set_phy_payload_telemetry_v2(uint8_t *phypayload,
+		uint8_t *phypayload_size) {
+
+	uint8_t fpayload_size;
+	bool res = telemetry_v2_get_fpayload(fpayload, &fpayload_size,
+			MISSION_RF_POWER, lorawan_eu868_max_fpayload(MISSION_TELEMETRY_SF));
+	if (!res) {
+		return false;
+	}
+
+	const uint32_t devaddr = lgw_sx130x_endpoint->devaddr;
+	const uint8_t fPort = FPORT_TELEMETRY_V2_PAYLOAD;
+
+	lorawan_prepare_up_dataframe(
+	false, devaddr,
+			0x00, // FCTrl (FOptLen = 0)
+			_fCntUp,
+			fPort, // fPort
+			fpayload, fpayload_size, lgw_sx130x_endpoint->nwkskey,
+			lgw_sx130x_endpoint->appskey, phypayload, phypayload_size);
+
+	DEBUG("INFO: set fpayload for telemetry v2 (devaddr=%8lx fport=%d size=%d)\n",
+			devaddr, fPort, *phypayload_size);
+
+	_fCntUp++;
+
+	return true;
+}
+
+/*
+ * STAT v2 : STAT without the ranging statistics
+ * Robust GNSS position and gateway statistics, sent with MISSION_STAT_SF
+ */
+static bool _set_phy_payload_stat_v2(uint8_t *phypayload,
+		uint8_t *phypayload_size) {
+
+	const uint32_t devaddr = lgw_sx130x_endpoint->devaddr;
+	const uint8_t fPort = FPORT_STAT_V2_PAYLOAD;
+
+	StatV2Payload_t stat_payload;
+	memset(&stat_payload, 0, sizeof(stat_payload));
+
+	common_set_common_tx(&stat_payload.tx, MISSION_RF_POWER);
+#ifdef MODULE_GPS_UART
+	stat_payload.tx.status.fix = gps_get_fix() ? 1 : 0;
+#endif
+	common_set_common_time(&stat_payload.time);
+	common_set_common_packed_location(&stat_payload.location);
+	common_set_common_sensors(&stat_payload.sensors);
+	stat_payload.lgw = stat_lgw;
+
+	const uint8_t fpayload_size = sizeof(stat_payload);
+	memcpy(fpayload, &stat_payload, sizeof(stat_payload));
+
+	lorawan_prepare_up_dataframe(
+	false, devaddr,
+			0x00, // FCTrl (FOptLen = 0)
+			_fCntUp,
+			fPort, // fPort
+			(uint8_t*) &fpayload, fpayload_size, lgw_sx130x_endpoint->nwkskey,
+			lgw_sx130x_endpoint->appskey, phypayload, phypayload_size);
+
+	DEBUG("INFO: set fpayload for stat v2 (devaddr=%8lx fport=%d size=%d)\n",
+			devaddr, fPort, *phypayload_size);
+
+	_fCntUp++;
+
+	return true;
+}
+
 void mission_set_default_lgw_pkt_tx(struct lgw_pkt_tx_s *lgw_pkt_tx_s) {
 	lgw_pkt_tx_s->size = 0;
 
@@ -367,6 +441,22 @@ void mission_period_cb(struct lgw_pkt_tx_s *lgw_pkt_tx_s) {
 			if (!res) {
 				printf("ERROR: can not build payload for stat\n");
 			}
+			break;
+		case TELEMETRY_V2_PAYLOAD:
+			res = _set_phy_payload_telemetry_v2(phypayload, &phypayload_size);
+			if (!res) {
+				printf("ERROR: can not build payload for telemetry v2\n");
+			}
+			// overload default param : data link (SF9 in production)
+			lgw_pkt_tx_s->datarate = MISSION_TELEMETRY_SF;
+			break;
+		case STAT_V2_PAYLOAD:
+			res = _set_phy_payload_stat_v2(phypayload, &phypayload_size);
+			if (!res) {
+				printf("ERROR: can not build payload for stat v2\n");
+			}
+			// overload default param : robust link for the GNSS position (SF10/SF11)
+			lgw_pkt_tx_s->datarate = MISSION_STAT_SF;
 			break;
 		default:
 			printf("ERROR: unknown payload\n");
