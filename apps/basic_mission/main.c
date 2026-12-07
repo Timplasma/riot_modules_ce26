@@ -36,6 +36,7 @@
 #include "ztimer.h"
 
 #include "clean_sensor_print.h"
+#include "flight_plan.h"
 
 #if GPS_UART_ENABLE == 1
 #include "gps_uart.h"
@@ -54,8 +55,6 @@
 #include "../../modules/bme680_protoseed/include/bme680_protoseed.h"
 #include "../../modules/mpu6050/include/mpu6050.h"
 #include "../../modules/mcp9808/include/mcp9808.h"
-
-#define SENSOR_POLL_PERIOD_SECONDS 10
 
 static char sensor_poll_stack[THREAD_STACKSIZE_MAIN];
 
@@ -110,11 +109,76 @@ static void *sensor_poll_thread(void *arg)
 
 	while (1) {
 		puts("\nINFO: Sensor measurements");
+
+		flight_sensor_data_t sample = { 0 };
+		bme680_protoseed_data_t bme_data;
+		mpu6050_data_t imu_data;
+		int32_t mcp_temperature_centi_c;
+
+		if (bme680_protoseed_read(&dev, &bme_data) == 0) {
+			sample.bme_valid = true;
+			sample.pressure_hpa = bme_data.pressure_hpa;
+			sample.temperature_c = bme_data.temperature_c;
+			print_bme(&bme_data);
+		}
+		else {
+			puts("BME680 : erreur lecture");
+		}
+
+		if (mcp9808_read_centi_c(&mcp, &mcp_temperature_centi_c) == 0) {
+			print_mcp(mcp_temperature_centi_c);
+		}
+		else {
+			puts("MCP9808 : erreur lecture I2C");
+		}
+
+		if (mpu6050_read(&imu, &imu_data) == 0) {
+			sample.imu_valid = true;
+			sample.accel_x_m_s2 = (float)imu_data.ax_cms2 / 100.0f;
+			sample.accel_y_m_s2 = (float)imu_data.ay_cms2 / 100.0f;
+			sample.accel_z_m_s2 = (float)imu_data.az_cms2 / 100.0f;
+			print_mpu(&imu_data);
+		}
+		else {
+			puts("Erreur lecture I2C MPU-6050");
+		}
+
+#if GPS_UART_ENABLE == 1
+		if (gps_get_fix()) {
+			float latitude;
+			float longitude;
+			float altitude;
+			sample.gps_fix_valid =
+				gps_get_position(&latitude, &longitude, &altitude) &&
+				isfinite(altitude);
+		}
+#endif
+
 		print_gnss_measurements();
-		print_bme(&dev);
-		print_mcp(&mcp);
-		print_mpu(&imu);
-		ztimer_sleep(ZTIMER_SEC, SENSOR_POLL_PERIOD_SECONDS);
+
+		flight_event_t event =
+			flight_plan_update(&sample, ztimer_now(ZTIMER_MSEC));
+		flight_plan_snapshot_t snapshot;
+		flight_plan_get_snapshot(&snapshot);
+		if (event != FLIGHT_EVENT_NONE) {
+			printf("FLIGHT event=%s phase=%s elapsed=%lu s\n",
+			       flight_plan_event_name(event),
+			       flight_plan_phase_name(snapshot.phase),
+			       (unsigned long)snapshot.elapsed_s);
+		}
+		else if (snapshot.measurements_valid) {
+			printf("FLIGHT phase=%s altitude=%+.1f m elapsed=%lu s\n",
+			       flight_plan_phase_name(snapshot.phase),
+			       (double)snapshot.barometric_altitude_m,
+			       (unsigned long)snapshot.elapsed_s);
+		}
+		else {
+			printf("FLIGHT phase=%s altitude=unavailable elapsed=%lu s\n",
+			       flight_plan_phase_name(snapshot.phase),
+			       (unsigned long)snapshot.elapsed_s);
+		}
+
+		ztimer_sleep(ZTIMER_SEC, flight_plan_sample_period_seconds());
 	}
 
 	return NULL;
@@ -133,8 +197,8 @@ static void start_sensor_polling(void)
 		puts("ERROR: Could not start sensor polling thread");
 	}
 	else {
-		printf("INFO: Sensor polling started (period=%u seconds)\n",
-		       SENSOR_POLL_PERIOD_SECONDS);
+		printf("INFO: Sensor polling started (period=%lu seconds)\n",
+		       (unsigned long)flight_plan_sample_period_seconds());
 	}
 }
 
@@ -170,6 +234,7 @@ int init_all_sensors_mission(void) {
         printf("MPU-6050 detected ! WHO_AM_I = 0x%02X\n", who_am_i);
     } else {
         printf("Erreur init MPU-6050 (addr=0x%02X)\n", MPU6050_ADDR);
+		return -1;
     }
 
 	return 0;
@@ -248,16 +313,20 @@ int main(void) {
 	print_i2c();
 
 	// Sensors sections
-	init_all_sensors_mission();
-
-
+	flight_plan_init(ztimer_now(ZTIMER_MSEC));
+	bool sensors_initialized = (init_all_sensors_mission() == 0);
+	if (!sensors_initialized) {
+		puts("ERROR: Sensor initialization failed; flight-plan sampling is disabled");
+	}
 
 
 #if ZOI_ENABLE == 1
 	zoi_init();
 #endif
 
-	start_sensor_polling();
+	if (sensors_initialized) {
+		start_sensor_polling();
+	}
 
 #if LGW_AUTOSTART_ENABLE == 1
 	puts("INFO: Starting the gateway ...");

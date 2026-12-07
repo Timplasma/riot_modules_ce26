@@ -643,6 +643,49 @@ function decodeGNSSTelemetry(fPort, bytes) {
 	idx = decode_common_location_extra(bytes, res, idx, len);
 	if(idx > len) { return res; }
 
+	if (idx === len) {
+		return res;
+	}
+	if (idx + 13 > len) {
+		return { "error": "invalid_flight_status_size" };
+	}
+
+	res.flight_phase = readUInt8(bytes, idx++);
+	res.flight_event = readUInt8(bytes, idx++);
+	res.flight_status = readUInt8(bytes, idx++);
+	res.flight_elapsed_s = readUInt32LE(bytes, idx);
+	idx += 4;
+
+	var barometric_altitude_m = readInt16LE(bytes, idx);
+	idx += 2;
+	res.barometric_altitude_m =
+		(barometric_altitude_m === -32768) ? null : barometric_altitude_m;
+
+	var pressure_hpa_x10 = readUInt16LE(bytes, idx);
+	idx += 2;
+	res.pressure_hpa =
+		(pressure_hpa_x10 === 65535) ? null : pressure_hpa_x10 / 10;
+
+	var temperature_centi_c = readInt16LE(bytes, idx);
+	res.temperature_c =
+		(temperature_centi_c === -32768) ? null : temperature_centi_c / 100;
+
+	var phases = [
+		"GROUND_INIT", "THINGSAT_CONFIG", "PEPS_CONFIG", "PRELAUNCH_NOMINAL",
+		"ASCENT", "PASSIVATION_SEQUENCE", "DESCENT", "LANDING"
+	];
+	var events = [
+		"NONE", "SENSOR_CHECK_STARTED", "SENSORS_READY", "PEPS_SKIPPED",
+		"TAKEOFF", "PASSIVATION_REQUIRED", "LANDED"
+	];
+	res.flight_phase_name = phases[res.flight_phase] || "UNKNOWN";
+	res.flight_event_name = events[res.flight_event] || "UNKNOWN";
+	res.sensors_valid = (res.flight_status & 0x01) !== 0;
+	res.gps_fix_valid = (res.flight_status & 0x02) !== 0;
+	res.passivation_required = (res.flight_status & 0x04) !== 0;
+	res.passivation_executed = (res.flight_status & 0x08) !== 0;
+	res.peps_config_skipped = (res.flight_status & 0x10) !== 0;
+
 	return res;
 }
 
