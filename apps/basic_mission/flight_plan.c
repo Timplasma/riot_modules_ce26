@@ -7,6 +7,9 @@
 
 #define GROUND_STABILIZATION_MS       (10000U)
 #define SENSOR_STABILITY_MS           (10000U)
+#define PRESSURE_BASELINE_SAMPLES     (4U)
+#define GPS_BASELINE_MIN_SAMPLES      (3U)
+#define GPS_CORRECTION_TIME_MS        (15000.0f)
 #define TAKEOFF_ALTITUDE_DELTA_M      (50.0f)
 #define TAKEOFF_VERTICAL_SPEED_M_S    (2.0f)
 #define PASSIVATION_MIN_FLIGHT_MS     (3600000U)
@@ -22,6 +25,15 @@ typedef struct {
 	bool sensor_stability_started;
 	bool reference_pressure_set;
 	float reference_pressure_hpa;
+	float pressure_baseline_sum_hpa;
+	uint8_t pressure_baseline_samples;
+	float gps_baseline_sum_m;
+	uint8_t gps_baseline_samples;
+	bool gps_altitude_offset_set;
+	bool gps_baseline_alignment_pending;
+	float gps_altitude_offset_m;
+	uint32_t last_gps_correction_ms;
+	bool gps_correction_time_set;
 	bool ground_altitude_set;
 	float ground_altitude_m;
 	float previous_altitude_m;
@@ -49,7 +61,8 @@ static void _set_phase(flight_phase_t phase, uint32_t now_ms)
 static bool _sensor_test_passes(const flight_plan_snapshot_t *snapshot,
                                 const flight_sensor_data_t *data)
 {
-	return snapshot->measurements_valid && data->bme_valid && data->imu_valid &&
+	return snapshot->measurements_valid && snapshot->barometric_altitude_valid &&
+	       data->bme_valid && data->imu_valid &&
 	       isfinite(snapshot->barometric_altitude_m) &&
 	       isfinite(snapshot->pressure_hpa) &&
 	       isfinite(snapshot->temperature_c) &&
@@ -59,6 +72,56 @@ static bool _sensor_test_passes(const flight_plan_snapshot_t *snapshot,
 	       snapshot->pressure_hpa < 1100.0f &&
 	       snapshot->temperature_c > -20.0f &&
 	       snapshot->temperature_c < 50.0f;
+}
+
+static bool _pressure_is_valid(const flight_sensor_data_t *data)
+{
+	return data->bme_valid && isfinite(data->pressure_hpa) &&
+	       data->pressure_hpa > 10.0f && data->pressure_hpa < 1200.0f &&
+	       isfinite(data->temperature_c);
+}
+
+static bool _gps_altitude_is_valid(const flight_sensor_data_t *data)
+{
+	return data->gps_fix_valid && data->gps_altitude_valid &&
+	       isfinite(data->gps_altitude_m) &&
+	       data->gps_altitude_m > -1000.0f &&
+	       data->gps_altitude_m < 100000.0f;
+}
+
+static float _flight_altitude(const flight_plan_snapshot_t *snapshot)
+{
+	return snapshot->estimated_altitude_valid
+		? snapshot->estimated_altitude_m
+		: snapshot->barometric_altitude_m;
+}
+
+static void _collect_pressure_baseline(const flight_sensor_data_t *data)
+{
+	if (_state.reference_pressure_set || !_pressure_is_valid(data)) {
+		return;
+	}
+
+	_state.pressure_baseline_sum_hpa += data->pressure_hpa;
+	++_state.pressure_baseline_samples;
+	if (_gps_altitude_is_valid(data)) {
+		_state.gps_baseline_sum_m += data->gps_altitude_m;
+		++_state.gps_baseline_samples;
+	}
+
+	if (_state.pressure_baseline_samples >= PRESSURE_BASELINE_SAMPLES) {
+		_state.reference_pressure_hpa =
+			_state.pressure_baseline_sum_hpa /
+			(float)_state.pressure_baseline_samples;
+		_state.reference_pressure_set = true;
+		if (_state.gps_baseline_samples >= GPS_BASELINE_MIN_SAMPLES) {
+			_state.gps_altitude_offset_m =
+				_state.gps_baseline_sum_m /
+				(float)_state.gps_baseline_samples;
+			_state.gps_altitude_offset_set = true;
+			_state.gps_baseline_alignment_pending = true;
+		}
+	}
 }
 
 void flight_plan_init(uint32_t now_ms)
@@ -82,23 +145,61 @@ flight_event_t flight_plan_update(const flight_sensor_data_t *data,
 	flight_event_t event = FLIGHT_EVENT_NONE;
 	flight_plan_snapshot_t *snapshot = &_state.snapshot;
 	snapshot->gps_fix_valid = data->gps_fix_valid;
+	snapshot->gps_altitude_valid = _gps_altitude_is_valid(data);
 	snapshot->measurements_valid = false;
+	snapshot->barometric_altitude_valid = false;
+	snapshot->estimated_altitude_valid = false;
 
-	if (data->bme_valid && isfinite(data->pressure_hpa) &&
-	    data->pressure_hpa > 0.0f && isfinite(data->temperature_c)) {
+	if (_pressure_is_valid(data)) {
 		snapshot->pressure_hpa = data->pressure_hpa;
 		snapshot->temperature_c = data->temperature_c;
+		_collect_pressure_baseline(data);
 
-		if (!_state.reference_pressure_set) {
-			_state.reference_pressure_hpa = data->pressure_hpa;
-			_state.reference_pressure_set = true;
-			snapshot->barometric_altitude_m = 0.0f;
-		}
-		else {
+		if (_state.reference_pressure_set) {
 			float ratio = data->pressure_hpa / _state.reference_pressure_hpa;
 			float altitude = 44330.0f * (1.0f - powf(ratio, 0.1903f));
 			if (isfinite(altitude)) {
 				snapshot->barometric_altitude_m = altitude;
+				snapshot->barometric_altitude_valid = true;
+
+				if (_state.gps_baseline_alignment_pending) {
+					_state.gps_altitude_offset_m -= altitude;
+					_state.gps_baseline_alignment_pending = false;
+				}
+
+				if (snapshot->gps_altitude_valid) {
+					if (!_state.gps_altitude_offset_set) {
+						_state.gps_altitude_offset_m =
+							data->gps_altitude_m - altitude;
+						_state.gps_altitude_offset_set = true;
+					}
+					else {
+						uint32_t elapsed_ms =
+							(uint32_t)(now_ms -
+							           _state.last_gps_correction_ms);
+						if (!_state.gps_correction_time_set) {
+							_state.gps_correction_time_set = true;
+						}
+						else if (elapsed_ms > 0U) {
+							float alpha = (float)elapsed_ms /
+							              (GPS_CORRECTION_TIME_MS +
+							               (float)elapsed_ms);
+							float measured_offset =
+								data->gps_altitude_m - altitude;
+							_state.gps_altitude_offset_m += alpha *
+								(measured_offset -
+								 _state.gps_altitude_offset_m);
+						}
+					}
+					_state.last_gps_correction_ms = now_ms;
+					_state.gps_correction_time_set = true;
+				}
+
+				if (_state.gps_altitude_offset_set) {
+					snapshot->estimated_altitude_m =
+						altitude + _state.gps_altitude_offset_m;
+					snapshot->estimated_altitude_valid = true;
+				}
 			}
 		}
 
@@ -143,31 +244,33 @@ flight_event_t flight_plan_update(const flight_sensor_data_t *data,
 		break;
 
 	case FLIGHT_PHASE_PRELAUNCH_NOMINAL:
-		if (!snapshot->measurements_valid) {
+		if (!snapshot->measurements_valid ||
+		    !snapshot->barometric_altitude_valid) {
 			break;
 		}
 		if (!_state.ground_altitude_set) {
-			_state.ground_altitude_m = snapshot->barometric_altitude_m;
-			_state.previous_altitude_m = snapshot->barometric_altitude_m;
+			_state.ground_altitude_m = _flight_altitude(snapshot);
+			_state.previous_altitude_m = _state.ground_altitude_m;
 			_state.previous_measurement_ms = now_ms;
 			_state.ground_altitude_set = true;
 			break;
 		}
 		else {
+			float altitude_m = _flight_altitude(snapshot);
 			uint32_t elapsed_ms = (uint32_t)(now_ms -
 			                                 _state.previous_measurement_ms);
 			float vertical_speed = 0.0f;
 			if (elapsed_ms > 0) {
 				vertical_speed =
-					(snapshot->barometric_altitude_m -
-					 _state.previous_altitude_m) * 1000.0f /
+					(altitude_m - _state.previous_altitude_m) *
+					1000.0f /
 					(float)elapsed_ms;
 			}
-			_state.previous_altitude_m = snapshot->barometric_altitude_m;
+			_state.previous_altitude_m = altitude_m;
 			_state.previous_measurement_ms = now_ms;
 
-			if ((snapshot->barometric_altitude_m -
-			     _state.ground_altitude_m) >= TAKEOFF_ALTITUDE_DELTA_M &&
+			if ((altitude_m - _state.ground_altitude_m) >=
+			    TAKEOFF_ALTITUDE_DELTA_M &&
 			    vertical_speed > TAKEOFF_VERTICAL_SPEED_M_S) {
 				_state.launch_timestamp_ms = now_ms;
 				_state.launch_timer_started = true;
@@ -183,7 +286,9 @@ flight_event_t flight_plan_update(const flight_sensor_data_t *data,
 				(uint32_t)(now_ms - _state.launch_timestamp_ms);
 			if (((flight_time_ms >= PASSIVATION_MIN_FLIGHT_MS) &&
 			     snapshot->measurements_valid &&
-			     (snapshot->barometric_altitude_m >=
+			     snapshot->barometric_altitude_valid &&
+			     ((_flight_altitude(snapshot) -
+			       _state.ground_altitude_m) >=
 			      PASSIVATION_ALTITUDE_M)) ||
 			    (flight_time_ms >= PASSIVATION_TIMEOUT_MS)) {
 				snapshot->passivation_required = true;

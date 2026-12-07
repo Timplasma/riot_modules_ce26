@@ -667,8 +667,18 @@ function decodeGNSSTelemetry(fPort, bytes) {
 		(pressure_hpa_x10 === 65535) ? null : pressure_hpa_x10 / 10;
 
 	var temperature_centi_c = readInt16LE(bytes, idx);
+	idx += 2;
 	res.temperature_c =
 		(temperature_centi_c === -32768) ? null : temperature_centi_c / 100;
+
+	if (idx < len) {
+		if (idx + 2 > len) {
+			return { "error": "invalid_fused_altitude_size" };
+		}
+		var estimated_altitude_m = readInt16LE(bytes, idx);
+		res.estimated_altitude_m =
+			(estimated_altitude_m === -32768) ? null : estimated_altitude_m;
+	}
 
 	var phases = [
 		"GROUND_INIT", "THINGSAT_CONFIG", "PEPS_CONFIG", "PRELAUNCH_NOMINAL",
@@ -685,6 +695,7 @@ function decodeGNSSTelemetry(fPort, bytes) {
 	res.passivation_required = (res.flight_status & 0x04) !== 0;
 	res.passivation_executed = (res.flight_status & 0x08) !== 0;
 	res.peps_config_skipped = (res.flight_status & 0x10) !== 0;
+	res.fused_altitude_valid = (res.flight_status & 0x20) !== 0;
 
 	return res;
 }

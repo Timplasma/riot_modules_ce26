@@ -54,7 +54,8 @@ struct __attribute__((__packed__)) GNSSTelemetryPayload {
 
 	/**
 	 * Flight-plan status (appended to preserve the existing field layout).
-	 * barometric_altitude_m is relative to the pressure at startup.
+	 * barometric_altitude_m is relative to the averaged startup pressure.
+	 * estimated_altitude_m is GPS-anchored and barometrically corrected.
 	 */
 	uint8_t flight_phase;
 	uint8_t flight_event;
@@ -63,6 +64,7 @@ struct __attribute__((__packed__)) GNSSTelemetryPayload {
 	int16_t barometric_altitude_m;
 	uint16_t pressure_hpa_x10;
 	int16_t temperature_centi_c;
+	int16_t estimated_altitude_m;
 
 };
 

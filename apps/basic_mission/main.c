@@ -56,6 +56,8 @@
 #include "../../modules/mpu6050/include/mpu6050.h"
 #include "../../modules/mcp9808/include/mcp9808.h"
 
+#define GPS_FIX_MAX_AGE_SECONDS 5U
+
 static char sensor_poll_stack[THREAD_STACKSIZE_MAIN];
 
 // SENSORS
@@ -144,13 +146,22 @@ static void *sensor_poll_thread(void *arg)
 		}
 
 #if GPS_UART_ENABLE == 1
-		if (gps_get_fix()) {
+		if (gps_get_fix() &&
+		    gps_get_seconds_since_last_fix() <= GPS_FIX_MAX_AGE_SECONDS) {
+			sample.gps_fix_valid = true;
 			float latitude;
 			float longitude;
 			float altitude;
-			sample.gps_fix_valid =
+			int fix_quality;
+			int satellites_tracked;
+			sample.gps_altitude_valid =
 				gps_get_position(&latitude, &longitude, &altitude) &&
+				gps_get_quality(&fix_quality, &satellites_tracked) &&
+				fix_quality > 0 && satellites_tracked >= 4 &&
 				isfinite(altitude);
+			if (sample.gps_altitude_valid) {
+				sample.gps_altitude_m = altitude;
+			}
 		}
 #endif
 
@@ -166,8 +177,17 @@ static void *sensor_poll_thread(void *arg)
 			       flight_plan_phase_name(snapshot.phase),
 			       (unsigned long)snapshot.elapsed_s);
 		}
-		else if (snapshot.measurements_valid) {
-			printf("FLIGHT phase=%s altitude=%+.1f m elapsed=%lu s\n",
+		else if (snapshot.estimated_altitude_valid) {
+			printf("FLIGHT phase=%s altitude_fusionnee=%+.1f m "
+			       "(barometrique_relative=%+.1f m) elapsed=%lu s\n",
+			       flight_plan_phase_name(snapshot.phase),
+			       (double)snapshot.estimated_altitude_m,
+			       (double)snapshot.barometric_altitude_m,
+			       (unsigned long)snapshot.elapsed_s);
+		}
+		else if (snapshot.barometric_altitude_valid) {
+			printf("FLIGHT phase=%s altitude_relative_barometrique=%+.1f m "
+			       "(pas de reference GPS) elapsed=%lu s\n",
 			       flight_plan_phase_name(snapshot.phase),
 			       (double)snapshot.barometric_altitude_m,
 			       (unsigned long)snapshot.elapsed_s);
@@ -203,16 +223,14 @@ static void start_sensor_polling(void)
 }
 
 int init_all_sensors_mission(void) {
-	puts("\n=== INIT MODULE BME680_PROTOSEED (CALIBRATION INITIALE SOL) ===");
+	puts("\n=== INIT MODULE BME680_PROTOSEED (CALIBRATION TEMPERATURE) ===");
 
     if (bme680_protoseed_init(&dev) != BME680_OK) {
         puts("Init error BME680 (0x76)");
         return -1;
     }
-    printf("Calib T (via MCP9808) : %+.2f deg C | Calib P (ref %.2f hPa) : / %.4f\n",
-           (double)bme680_protoseed_get_temp_offset(),
-           (double)BME680_INIT_REF_PRESS_HPA,
-           (double)bme680_protoseed_get_press_scale());
+    printf("Calib T (via MCP9808) : %+.2f deg C\n",
+           (double)bme680_protoseed_get_temp_offset());
 
 
 	
@@ -325,6 +343,8 @@ int main(void) {
 #endif
 
 	if (sensors_initialized) {
+		puts("INFO: Initial altitude calibration: keep the device stationary "
+		     "for the first four sensor samples");
 		start_sensor_polling();
 	}
 

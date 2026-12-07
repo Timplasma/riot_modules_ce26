@@ -95,6 +95,10 @@ bool telemetry_get_fpayload(
 	if (flight.peps_config_skipped) {
 		telemetry_payload->flight_status |= FLIGHT_STATUS_PEPS_SKIPPED;
 	}
+	if (flight.estimated_altitude_valid) {
+		telemetry_payload->flight_status |=
+			FLIGHT_STATUS_FUSED_ALTITUDE_VALID;
+	}
 	telemetry_payload->flight_elapsed_s = flight.elapsed_s;
 	telemetry_payload->barometric_altitude_m = flight.measurements_valid
 		? _scaled_i16(flight.barometric_altitude_m, 1.0f) : INT16_MIN;
@@ -102,6 +106,8 @@ bool telemetry_get_fpayload(
 		? _pressure_hpa_x10(flight.pressure_hpa) : UINT16_MAX;
 	telemetry_payload->temperature_centi_c = flight.measurements_valid
 		? _scaled_i16(flight.temperature_c, 100.0f) : INT16_MIN;
+	telemetry_payload->estimated_altitude_m = flight.estimated_altitude_valid
+		? _scaled_i16(flight.estimated_altitude_m, 1.0f) : INT16_MIN;
 
 	return true;
 }

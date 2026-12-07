@@ -30,13 +30,16 @@ typedef enum {
 #define FLIGHT_STATUS_PASSIVATION_REQUIRED (1U << 2)
 #define FLIGHT_STATUS_PASSIVATION_EXECUTED (1U << 3)
 #define FLIGHT_STATUS_PEPS_SKIPPED         (1U << 4)
+#define FLIGHT_STATUS_FUSED_ALTITUDE_VALID (1U << 5)
 
 typedef struct {
 	bool bme_valid;
 	bool imu_valid;
 	bool gps_fix_valid;
+	bool gps_altitude_valid;
 	float pressure_hpa;
 	float temperature_c;
+	float gps_altitude_m;
 	float accel_x_m_s2;
 	float accel_y_m_s2;
 	float accel_z_m_s2;
@@ -46,12 +49,16 @@ typedef struct {
 	flight_phase_t phase;
 	flight_event_t last_event;
 	bool measurements_valid;
+	bool barometric_altitude_valid;
 	bool gps_fix_valid;
+	bool gps_altitude_valid;
+	bool estimated_altitude_valid;
 	bool peps_config_skipped;
 	bool passivation_required;
 	bool passivation_executed;
 	uint32_t elapsed_s;
 	float barometric_altitude_m;
+	float estimated_altitude_m;
 	float pressure_hpa;
 	float temperature_c;
 } flight_plan_snapshot_t;
