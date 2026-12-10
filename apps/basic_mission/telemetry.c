@@ -23,6 +23,11 @@
 #include "parse_nmea.h"
 #endif
 
+/* Test : simulated PEPS data (Makefile.mission.mk) */
+#ifndef PEPS_TEST_DATA
+#define PEPS_TEST_DATA	0
+#endif
+
 static int16_t _scaled_i16(float value, float scale)
 {
 	if (!isfinite(value)) {
@@ -215,6 +220,12 @@ bool telemetry_v2_get_fpayload(
 		? _scaled_i16(flight.temperature_c, 100.0f) : INT16_MIN;
 	header->estimated_altitude_m = flight.estimated_altitude_valid
 		? _altitude_i32(flight.estimated_altitude_m) : INT32_MIN;
+
+#if PEPS_TEST_DATA == 1
+	/* Test : simulated PEPS data, refreshed at each frame so that the test does
+	 * not depend on the sensor polling thread (disabled if a sensor is missing) */
+	data_hub_update_peps_test();
+#endif
 
 	// sensor block v1 (ThingSAT sensors + PEPS) built by the data hub, if it fits
 	uint16_t sensors_age;
