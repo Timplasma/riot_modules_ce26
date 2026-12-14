@@ -12,8 +12,8 @@
  *   #    endpoints_dev.inc / endpoints_prod.inc)
  *   node decode_frame.js --phy <hex> --nwkskey <hex> --appskey <hex>
  *
- *   # 3. Console log file: decodes every "TLMV2 ... frm=... phy=..." line
- *   #    (with --nwkskey/--appskey, the PHYPayload is also checked against frm)
+ *   # 3. Console log file: decodes every "TLMV2 ..." / "STATV2 ... frm=... phy=..."
+ *   #    line (with --nwkskey/--appskey, the PHYPayload is also checked against frm)
  *   node decode_frame.js --log console.txt [--nwkskey <hex> --appskey <hex>]
  *
  * Add --json to print the full decoded object.
@@ -150,6 +150,10 @@ function summary(d) {
 		} else {
 			lines.push('  SENSORS none (sensors_len=0)');
 		}
+	} else if (d.payload_type === 'stat_v2') {
+		lines.push(`  GNSS   fix=${d.fix} lat=${v(d.latitude)} lon=${v(d.longitude)} alt=${v(d.altitude, ' m')}`);
+		lines.push(`  TIME   uptime=${v(d.uptime, ' s')} localtime=${d.localtime}`);
+		lines.push(`  LGW    rx=${d.rx} rx_bad_crc=${d.rx_bad_crc} rx_friends=${d.rx_friends} rx_bad_mic=${d.rx_bad_mic} tx=${d.tx} tx_repeat=${d.tx_repeat}`);
 	}
 	return lines.join('\n');
 }
@@ -193,23 +197,23 @@ function main() {
 			console.log('  (give --appskey to decrypt the FRMPayload)');
 		}
 	} else if (arg('--log') !== undefined) {
-		const re = /TLMV2 devaddr=([0-9a-f]+) fcnt=(\d+) fport=(\d+) sf=(\d+) frm=([0-9a-f]*) phy=([0-9a-f]+)/i;
+		const re = /(TLMV2|STATV2) devaddr=([0-9a-f]+) fcnt=(\d+) fport=(\d+) sf=(\d+) frm=([0-9a-f]*) phy=([0-9a-f]+)/i;
 		let count = 0;
 		for (const line of fs.readFileSync(arg('--log'), 'utf8').split(/\r?\n/)) {
 			const m = re.exec(line);
 			if (!m) continue;
 			count++;
-			const frm = Buffer.from(m[5], 'hex');
-			console.log(`#${count} DevAddr=${m[1]} FCnt=${m[2]} FPort=${m[3]} SF${m[4]} FRMPayload=${frm.length} o`);
-			show(decodeUp([...frm], parseInt(m[3], 10)));
+			const frm = Buffer.from(m[6], 'hex');
+			console.log(`#${count} ${m[1]} DevAddr=${m[2]} FCnt=${m[3]} FPort=${m[4]} SF${m[5]} FRMPayload=${frm.length} o`);
+			show(decodeUp([...frm], parseInt(m[4], 10)));
 			if (nwkskey && appskey) {
-				const r = parsePhy(Buffer.from(m[6], 'hex'), nwkskey, appskey);
+				const r = parsePhy(Buffer.from(m[7], 'hex'), nwkskey, appskey);
 				const same = r.frm && r.frm.equals(frm);
 				console.log(`  RADIO  MIC ${r.mic_ok ? 'OK' : 'KO'} - decrypted PHYPayload ${same ? '== frm (OK)' : '!= frm (KO)'}`);
 				if (!r.mic_ok || !same) errors++;
 			}
 		}
-		console.log(`${count} TELEMETRY v2 frame(s) decoded${errors ? `, ${errors} error(s)` : ''}`);
+		console.log(`${count} frame(s) decoded${errors ? `, ${errors} error(s)` : ''}`);
 	} else {
 		console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(2, 20).join('\n'));
 		process.exit(1);
