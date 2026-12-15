@@ -35,8 +35,10 @@ from gnuradio.filter import firdes
 
 try:
     import gnuradio.lora_sdr as lora_sdr
-except ImportError:
-    sys.exit("gr-lora_sdr is not installed (https://github.com/tapparelj/gr-lora_sdr)")
+except ImportError as e:
+    sys.exit("gr-lora_sdr can not be loaded by %s (GNU Radio %s): %s\n"
+             "Install it in the same environment as GNU Radio: https://github.com/tapparelj/gr-lora_sdr"
+             % (sys.executable, gr.version(), e))
 
 LORA_BW = 125000
 LORA_RATE = 250000          # rate given to the LoRa decoders : 2 samples per chip
