@@ -76,6 +76,7 @@
 #define SIM_DATE_DDMMYY			"101226"		/* 10 Dec 2026 */
 
 #define M_PER_DEG_LAT			(111320.0f)
+#define SIM_PI					(3.14159265f)	/* M_PI is not defined in strict C11 */
 
 static uint32_t _fcnt = 0;
 static uint32_t _counter = 0;
@@ -166,7 +167,7 @@ static void _simulate_gnss(float t, float h, float vz)
 	const float flight_s = fminf(fmaxf(t - SIM_GROUND_DURATION_S, 0.0f), flight_total_s);
 	const float east_m = flight_s * SIM_DRIFT_EAST_M_S;
 	const float lat = SIM_LAT0_DEG;
-	const float lon = SIM_LON0_DEG + east_m / (M_PER_DEG_LAT * cosf(SIM_LAT0_DEG * (float)M_PI / 180.0f));
+	const float lon = SIM_LON0_DEG + east_m / (M_PER_DEG_LAT * cosf(SIM_LAT0_DEG * SIM_PI / 180.0f));
 
 	const uint32_t utc = SIM_UTC_START_S + (uint32_t)t;
 	const unsigned hh = (utc / 3600U) % 24U;

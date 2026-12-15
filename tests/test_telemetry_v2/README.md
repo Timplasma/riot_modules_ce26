@@ -122,10 +122,21 @@ python3 -c "from gnuradio import lora_sdr; print('gr-lora_sdr OK')"
 
 Paquets selon le SDR : `uhd-host` (USRP, puis `sudo uhd_images_downloader`), `hackrf`, `soapysdr-module-*` (Pluto, Lime). Vérifie que le SDR est vu avec `hackrf_info`, `uhd_find_devices` ou `SoapySDRUtil --find`.
 
+**NI USRP-2900** (même matériel qu'un Ettus B200, 70 MHz – 6 GHz) : branche-le sur un port **USB 3**, puis :
+
+```bash
+sudo apt install -y uhd-host libuhd-dev
+sudo uhd_images_downloader                      # images FPGA / firmware du B200
+sudo cp "$(find /usr -name uhd-usrp.rules | head -1)" /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+uhd_find_devices                                # doit lister type: b200
+uhd_usrp_probe                                  # charge le FPGA et affiche les caractéristiques
+```
+
 ### 2. Précautions
 
 - **Jamais d'émission sans antenne ou charge 50 Ω** sur le WM1302.
-- Liaison par câble : mets **au moins 40 dB d'atténuation** entre la carte (jusqu'à +16 dBm) et l'entrée du SDR (souvent -10 dBm maximum).
+- Liaison par câble : mets **au moins 40 dB d'atténuation** entre la carte (jusqu'à +16 dBm) et l'entrée du SDR (-15 dBm maximum pour un USRP-2900 / B200).
 - À l'air libre sur un banc, place la carte à 2–5 m du SDR. Un gain trop fort sature le SDR et fait *perdre* des trames : baisse `--gain` si la réception est mauvaise de près.
 
 ### 3. Compiler sur une seule fréquence
@@ -144,8 +155,9 @@ Dans le terminal 1, le SDR (le décodeur SF9 et le décodeur SF10 tournent en pa
 
 ```bash
 cd apps/basic_mission/decoder/tools
-python3 sdr_rx_lora.py --freq 869525000 --args "hackrf=0" --samp-rate 2e6 --gain 20 --out ~/sdr_rx.txt
-#   USRP B2xx : --args "uhd" --samp-rate 1e6 --gain 40
+# NI USRP-2900 / B200 : gain RX de 0 à 76 dB ; commence à 30 dB à 2–5 m, monte si rien n'est reçu
+python3 sdr_rx_lora.py --freq 869525000 --args "uhd,type=b200" --samp-rate 1e6 --gain 30 --out ~/sdr_rx.txt
+#   HackRF    : --args "hackrf=0" --samp-rate 2e6 --gain 20
 #   PlutoSDR  : --args "soapy=0,driver=plutosdr" --samp-rate 1e6 --gain 40
 #   ajoute --record ~/iq.cf32 pour garder l'IQ brute (à rejouer avec --file)
 ```
