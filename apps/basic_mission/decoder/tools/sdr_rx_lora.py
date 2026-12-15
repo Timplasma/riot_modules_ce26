@@ -148,13 +148,22 @@ class LoraRx(gr.top_block):
         chan = filter.freq_xlating_fir_filter_ccf(decim, taps, a.offset, a.samp_rate)
         self.connect(head, chan)
 
+        # Every block is kept referenced by the top block : a Python block
+        # (FrameLogger) that is garbage collected while the flowgraph runs
+        # makes GNU Radio crash (segmentation fault).
+        self.src = src
+        self.head = head
+        self.chan = chan
+        self.decoders = []
         for sf in a.sf:
             rx = lora_sdr.lora_sdr_lora_rx(
                 center_freq=int(a.freq), bw=LORA_BW, cr=1, has_crc=True,
                 impl_head=False, pay_len=255, samp_rate=LORA_RATE, sf=sf,
                 sync_word=[LORAWAN_SYNC_WORD], soft_decoding=True, ldro_mode=2,
                 print_rx=[a.verbose, a.verbose])
-            self.connect(chan, rx, FrameLogger(sf, int(a.freq), out_file))
+            logger = FrameLogger(sf, int(a.freq), out_file)
+            self.decoders.append((rx, logger))
+            self.connect(chan, rx, logger)
 
 
 def main():
