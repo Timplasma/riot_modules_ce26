@@ -17,6 +17,43 @@ Toutes les sources sont **simulées** et passent par le vrai code de la mission 
 
 **Trames émises**, une par minute, dans cet ordre : TELEMETRY v2 (FPort 7, SF9), TELEMETRY v2, STAT v2 (FPort 8, SF10), et ainsi de suite. Chaque trame est aussi affichée sur la console (`TLMV2 …` ou `STATV2 …`).
 
+## Récupérer le code (machine Ubuntu)
+
+Les Makefiles cherchent RIOT dans `~/thingsat_dev/RIOT`.
+
+```bash
+# Git et chaîne de compilation ARM
+sudo apt update
+sudo apt install -y git build-essential python3 python3-serial unzip \
+     gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
+
+mkdir -p ~/thingsat_dev && cd ~/thingsat_dev
+
+# RIOT, à la même version que l'équipe
+git clone https://github.com/RIOT-OS/RIOT.git
+git -C RIOT checkout 41a31
+
+# Ce dépôt, sur la branche add_data_handling
+git clone -b add_data_handling https://github.com/Timplasma/riot_modules_ce26.git
+cd riot_modules_ce26
+git log --oneline -1
+```
+
+Si `git checkout 41a31` échoue, récupère le numéro exact de la version de RIOT de l'équipe avec `git -C ~/thingsat_dev/RIOT rev-parse HEAD` sur une machine qui compile déjà.
+
+Pour commiter depuis cette machine, configure ton identité dans le dépôt (pour pousser, GitHub demande un *personal access token* à la place du mot de passe) :
+
+```bash
+git config user.name "<ton nom GitHub>"
+git config user.email "<ton email>"
+```
+
+Pour récupérer les nouvelles modifications par la suite :
+
+```bash
+cd ~/thingsat_dev/riot_modules_ce26 && git pull
+```
+
 ## Compiler et flasher
 
 ```bash
