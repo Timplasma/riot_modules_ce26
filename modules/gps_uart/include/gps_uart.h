@@ -24,7 +24,7 @@
 #endif
 
 int gps_start(const unsigned dev, const uint32_t baud);
-void gps_restart(void);
+int gps_restart(void);
 void gps_power_off_on(void);
 int gps_cmd(int argc, char **argv);
 
