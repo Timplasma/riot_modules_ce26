@@ -54,6 +54,12 @@
 #define SIM_SPEEDUP				(10U)
 #endif
 
+/* 0 : hop over the channels of the gateway plan (as in flight).
+ * Otherwise every frame is sent on this frequency (Hz), e.g. for an SDR. */
+#ifndef SIM_TX_FREQ_HZ
+#define SIM_TX_FREQ_HZ			(0UL)
+#endif
+
 /* Simulated flight profile */
 #define SIM_STEP_REAL_MS		(1000U)		/* one simulation step per real second */
 #define SIM_GROUND_DURATION_S	(600.0f)	/* on the ground before take-off */
@@ -256,7 +262,8 @@ static void _simulate_step(uint32_t sim_ms)
 /* ------------------------------------------------------------ radio */
 
 static void _print_frame(const char *tag, uint32_t devaddr, uint32_t fcnt,
-		uint8_t fport, uint8_t sf, uint8_t fsize, uint8_t phy_size)
+		uint8_t fport, uint8_t sf, uint8_t fsize, uint8_t phy_size,
+		uint32_t freq_hz)
 {
 	printf("%s devaddr=%08lx fcnt=%lu fport=%u sf=%u frm=", tag,
 			(unsigned long)devaddr, (unsigned long)fcnt, fport, sf);
@@ -267,7 +274,7 @@ static void _print_frame(const char *tag, uint32_t devaddr, uint32_t fcnt,
 	for (unsigned i = 0; i < phy_size; i++) {
 		printf("%02x", _phypayload[i]);
 	}
-	puts("");
+	printf(" freq=%lu\n", (unsigned long)freq_hz);
 }
 
 static uint8_t _build_stat_v2(void)
@@ -314,13 +321,17 @@ static void _period_cb(struct lgw_pkt_tx_s *pkt)
 			_fpayload, fsize, lgw_sx130x_endpoint->nwkskey,
 			lgw_sx130x_endpoint->appskey, _phypayload, &phy_size);
 
-	_print_frame(stat ? "STATV2" : "TLMV2", devaddr, _fcnt, fport, sf, fsize, phy_size);
+	const uint32_t freq_hz = (SIM_TX_FREQ_HZ != 0) ? SIM_TX_FREQ_HZ
+			: lgw_get_freq_hz(_counter % lgw_frequency_plan_size());
+
+	_print_frame(stat ? "STATV2" : "TLMV2", devaddr, _fcnt, fport, sf, fsize,
+			phy_size, freq_hz);
 
 	pkt->tx_mode = IMMEDIATE;
 	pkt->rf_chain = 0;
 	pkt->rf_power = MISSION_RF_POWER;
 	pkt->modulation = MOD_LORA;
-	pkt->freq_hz = lgw_get_freq_hz(_counter % lgw_frequency_plan_size());
+	pkt->freq_hz = freq_hz;
 	pkt->bandwidth = BW_125KHZ;
 	pkt->datarate = sf;
 	pkt->coderate = CR_LORA_4_5;

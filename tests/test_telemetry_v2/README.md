@@ -61,3 +61,87 @@ La carte reçoit aussi ses propres trames : l'hexadécimal d'un paquet reçu se 
 - L'altitude dépasse **32 767 m** (vers 36 km) sans être bloquée.
 - Le plan de vol passe par `GROUND_INIT`, `THINGSAT_CONFIG`, `PEPS_CONFIG`, `PRELAUNCH_NOMINAL`, `ASCENT`, puis `DESCENT` (passivation après 1 h de vol au-dessus de 20 km), et enfin `LANDING`.
 - STAT v2 : `FRMPayload=42 o`, avec la position GNSS.
+
+## Test radio (over the air) avec un SDR et GNU Radio
+
+La carte émet, un SDR reçoit et démodule avec [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr), puis `ota_kpi.js` compare ce qui a été **émis** (console de la carte) à ce qui a été **reçu** (SDR).
+
+```
+Nucleo + WM1302 ──(air ou câble + atténuateurs)──► SDR ──► sdr_rx_lora.py ──► sdr_rx.txt ─┐
+      │ console (TLMV2 / STATV2)                                                           ├─► ota_kpi.js ─► PER, intégrité
+      └────────────────────────────────────────────────────────────────────► board.txt ────┘
+```
+
+### 1. Installation (machine Ubuntu, une seule fois)
+
+```bash
+sudo apt install -y gnuradio gnuradio-dev gr-osmosdr cmake git g++ libvolk-dev \
+     pybind11-dev libboost-all-dev libspdlog-dev nodejs tio
+git clone https://github.com/tapparelj/gr-lora_sdr.git
+cd gr-lora_sdr && mkdir build && cd build
+cmake .. -DCMAKE_INSTALL_PREFIX=/usr && make -j$(nproc) && sudo make install && sudo ldconfig
+python3 -c "from gnuradio import lora_sdr; print('gr-lora_sdr OK')"
+```
+
+Paquets selon le SDR : `uhd-host` (USRP, puis `sudo uhd_images_downloader`), `hackrf`, `soapysdr-module-*` (Pluto, Lime). Vérifie que le SDR est vu avec `hackrf_info`, `uhd_find_devices` ou `SoapySDRUtil --find`.
+
+### 2. Précautions
+
+- **Jamais d'émission sans antenne ou charge 50 Ω** sur le WM1302.
+- Liaison par câble : mets **au moins 40 dB d'atténuation** entre la carte (jusqu'à +16 dBm) et l'entrée du SDR (souvent -10 dBm maximum).
+- À l'air libre sur un banc, place la carte à 2–5 m du SDR. Un gain trop fort sature le SDR et fait *perdre* des trames : baisse `--gain` si la réception est mauvaise de près.
+
+### 3. Compiler sur une seule fréquence
+
+Par défaut, la carte change de canal à chaque trame (8 canaux, de 867,1 à 868,5 MHz), comme en vol. Un seul décodeur SDR ne suit qu'un seul canal, donc on fixe la fréquence pour ce test :
+
+```bash
+make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 SIM_TX_FREQ_HZ=869525000 -j 8 flash
+```
+
+La bande 869,4–869,65 MHz autorise 10 % de temps d'émission ; ce test en utilise environ 1,1 %. Chaque ligne `TLMV2` ou `STATV2` affiche aussi la fréquence (`freq=…`).
+
+### 4. Lancer la réception, puis la carte
+
+Dans le terminal 1, le SDR (le décodeur SF9 et le décodeur SF10 tournent en parallèle) :
+
+```bash
+cd apps/basic_mission/decoder/tools
+python3 sdr_rx_lora.py --freq 869525000 --args "hackrf=0" --samp-rate 2e6 --gain 20 --out ~/sdr_rx.txt
+#   USRP B2xx : --args "uhd" --samp-rate 1e6 --gain 40
+#   PlutoSDR  : --args "soapy=0,driver=plutosdr" --samp-rate 1e6 --gain 40
+#   ajoute --record ~/iq.cf32 pour garder l'IQ brute (à rejouer avec --file)
+```
+
+Dans le terminal 2, la console de la carte, puis le bouton RESET pour démarrer à FCnt 0 :
+
+```bash
+tio -b 115200 --log --log-file ~/board.txt /dev/ttyACM0
+```
+
+Chaque trame reçue s'affiche sous la forme `SDR t=… sf=9 freq=869525000 crc=1 len=118 phy=40…`. Laisse tourner le vol simulé en entier (environ 20 minutes).
+
+### 5. Calculer les KPI
+
+```bash
+K="--nwkskey BABECAFE12345678BABECAFE12345678 --appskey CAFEBABE12345678CAFEBABE12345678"
+node ota_kpi.js --board ~/board.txt --sdr ~/sdr_rx.txt $K --verbose
+node decode_frame.js --phy <hex d'une ligne SDR> $K        # contenu d'une trame reçue
+```
+
+| KPI | Mesure | Objectif sur banc |
+|---|---|---|
+| PER TELEMETRY v2 (SF9) | trames émises non reçues intactes | ≤ 1 % |
+| PER STAT v2 (SF10) | idem | ≤ 1 % |
+| Pertes consécutives max | rafale de pertes la plus longue | ≤ 1 |
+| MIC OK | trames reçues intactes dont le MIC est vérifié avec les clés | 100 % |
+| Contenu | FRMPayload déchiffré et décodé == FRMPayload de la carte | 100 % |
+| Erreurs non détectées | trames abîmées qui passent quand même le CRC radio | 0 |
+| Taille PHY / ToA | 118 o / 636 ms (SF9), 55 o / 657 ms (SF10) | conforme au budget |
+| Duty cycle | temps d'émission / durée | < 10 % à 869,525 MHz (< 1 % de 867 à 868,6 MHz) |
+
+`RESULT : PASS` (code de retour 0) signifie que tous les KPI sont atteints.
+
+### 6. Marge de liaison (facultatif)
+
+Par câble, augmente l'atténuation de 5 dB en 5 dB, avec une session de 10 minutes à chaque palier, jusqu'à ce que le PER dépasse 10 %. La marge vaut l'atténuation à ce point moins les pertes réelles attendues. À 35 km et 868 MHz, l'affaiblissement en espace libre est d'environ **122 dB**. À la réception, compte ≈ -130 dBm en SF9 et ≈ -133 dBm en SF10 pour un SX1302 ; un SDR sans LNA est 10 à 15 dB moins sensible. Pour la station sol, prévois donc un LNA et un filtre 868 MHz.

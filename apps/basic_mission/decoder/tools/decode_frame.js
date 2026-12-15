@@ -225,4 +225,4 @@ if (require.main === module) {
 	main();
 }
 
-module.exports = { cmac, lorawanDecrypt, lorawanMic, parsePhy };
+module.exports = { cmac, lorawanDecrypt, lorawanMic, parsePhy, loadDecoder, summary };

@@ -50,6 +50,12 @@ MISSION_STAT_SF ?= 10
 # One frame per minute : about 0.9 % of time on air at SF9 (1 % duty cycle)
 PERIODIC_CALLBACK_IN_SEC ?= 60
 
+# Transmit frequency (Hz). 0 = hop over the 8 channels of the gateway plan
+# (867.1 to 868.5 MHz), as in flight. For an SDR test, use one frequency,
+# e.g. 869525000 (869.4-869.65 MHz sub-band : 10 % duty cycle).
+SIM_TX_FREQ_HZ ?= 0
+CFLAGS += -DSIM_TX_FREQ_HZ=$(SIM_TX_FREQ_HZ)UL
+
 # The simulation feeds the NMEA parser itself : no GNSS reader is started.
 # GPS_I2C_ENABLE=1 only avoids allocating the unused UART reader buffers.
 GPS_I2C_ENABLE = 1
