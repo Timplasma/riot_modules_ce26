@@ -70,6 +70,10 @@ include $(MISSION_DIR)/Makefile.mission.mk
 
 CFLAGS += -I$(MISSION_DIR)
 
+# Same as apps/basic_mission/Makefile : the GNSS and SX1302 modules contain
+# debug print helpers that are unused in this configuration
+CFLAGS += -Wno-unused-function
+
 # -----------------------------
 # Sources : the test main and the mission payload code
 # -----------------------------
