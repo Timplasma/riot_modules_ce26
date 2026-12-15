@@ -12,9 +12,10 @@ The PHYPayload (hex) is the LoRaWAN frame : decode it with decode_frame.js
 --phy, or compare it with the board console with ota_kpi.js.
 
 Examples:
-    # live, HackRF / USRP / LimeSDR / bladeRF / Pluto through gr-osmosdr
-    python3 sdr_rx_lora.py --freq 869525000 --args "hackrf=0" --gain 30
-    python3 sdr_rx_lora.py --freq 869525000 --args "uhd,type=b200" --gain 40
+    # live, USRP (NI USRP-2900 / B200) through gr-uhd : antenna on the RX2 port
+    python3 sdr_rx_lora.py --freq 869525000 --args "uhd,type=b200" --gain 30
+    # live, HackRF / LimeSDR / bladeRF / Pluto through gr-osmosdr
+    python3 sdr_rx_lora.py --freq 869525000 --args "hackrf=0" --samp-rate 2e6 --gain 20
     python3 sdr_rx_lora.py --freq 869525000 --args "soapy=0,driver=plutosdr" --gain 40
 
     # record the raw IQ too (to replay it later)
@@ -108,8 +109,28 @@ class LoraRx(gr.top_block):
             thr = blocks.throttle(gr.sizeof_gr_complex, a.samp_rate, True)
             self.connect(src, thr)
             head = thr
+        elif a.args.startswith("uhd"):
+            # USRP (NI USRP-2900 / Ettus B200 ...) through the GNU Radio UHD blocks
+            try:
+                from gnuradio import uhd
+            except ImportError as e:
+                sys.exit("gr-uhd can not be loaded (%s): conda install -c conda-forge gnuradio-uhd" % e)
+            src = uhd.usrp_source(a.args[3:].lstrip(","),
+                                  uhd.stream_args(cpu_format="fc32", channels=[0]))
+            src.set_samp_rate(a.samp_rate)
+            # tuned beside the channel : the SDR DC spike / LO leakage stays out of it
+            src.set_center_freq((a.freq - a.offset) / (1.0 + a.ppm * 1e-6), 0)
+            src.set_gain(a.gain, 0)
+            src.set_antenna(a.antenna, 0)
+            head = src
+            if a.record:
+                self.connect(src, blocks.file_sink(gr.sizeof_gr_complex, a.record, False))
         else:
-            import osmosdr
+            # HackRF, LimeSDR, bladeRF, PlutoSDR ... through gr-osmosdr
+            try:
+                import osmosdr
+            except ImportError as e:
+                sys.exit("gr-osmosdr can not be loaded (%s): conda install -c conda-forge gnuradio-osmosdr" % e)
             src = osmosdr.source(args=a.args)
             src.set_sample_rate(a.samp_rate)
             # tuned beside the channel : the SDR DC spike / LO leakage stays out of it
@@ -140,7 +161,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--freq", type=float, default=869525000, help="LoRa channel (Hz)")
     p.add_argument("--sf", default="9,10", help="spreading factors to decode, e.g. 9,10")
-    p.add_argument("--args", default="", help="gr-osmosdr device string (hackrf=0, uhd, soapy=0,driver=plutosdr ...)")
+    p.add_argument("--args", default="", help="device: uhd[,type=b200,...] (USRP, gr-uhd) or a gr-osmosdr string (hackrf=0, soapy=0,driver=plutosdr ...)")
+    p.add_argument("--antenna", default="RX2", help="USRP RX port: RX2 or TX/RX")
     p.add_argument("--samp-rate", type=float, default=1e6, help="SDR sample rate, multiple of 250 kHz")
     p.add_argument("--offset", type=float, default=250e3, help="SDR tuned this far below the channel (Hz)")
     p.add_argument("--gain", type=float, default=30, help="RF gain (dB)")

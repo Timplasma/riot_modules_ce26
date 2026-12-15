@@ -5,7 +5,7 @@ Ce test vérifie toute la chaîne **trame → chiffrement → radio → décodag
 Toutes les sources sont **simulées** et passent par le vrai code de la mission (`apps/basic_mission`) :
 
 | Source | Simulation |
-|---|---|
+|---|---| 
 | GNSS | phrases NMEA (GGA, RMC, VTG, GSA) envoyées au vrai parseur `parse_nmea()` |
 | BME680 | température, pression et humidité d'une atmosphère standard |
 | MPU6050 | accélération et vitesse angulaire d'un ballon qui oscille et tourne |
@@ -155,7 +155,8 @@ Dans le terminal 1, le SDR (le décodeur SF9 et le décodeur SF10 tournent en pa
 
 ```bash
 cd apps/basic_mission/decoder/tools
-# NI USRP-2900 / B200 : gain RX de 0 à 76 dB ; commence à 30 dB à 2–5 m, monte si rien n'est reçu
+# NI USRP-2900 / B200 (pilotage direct par gr-uhd, gr-osmosdr inutile) : antenne sur le port RX2
+# gain RX de 0 à 76 dB ; commence à 30 dB à 2–5 m, monte si rien n'est reçu
 python3 sdr_rx_lora.py --freq 869525000 --args "uhd,type=b200" --samp-rate 1e6 --gain 30 --out ~/sdr_rx.txt
 #   HackRF    : --args "hackrf=0" --samp-rate 2e6 --gain 20
 #   PlutoSDR  : --args "soapy=0,driver=plutosdr" --samp-rate 1e6 --gain 40
