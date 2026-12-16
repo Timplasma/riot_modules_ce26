@@ -32,6 +32,29 @@
 #define DATA_HUB_NO_DATA_AGE		(0xFFFFU)
 
 /**
+ * @brief Sources of the sensor block (bit numbers of its valid mask)
+ */
+typedef enum {
+	DATA_HUB_PEPS = 0,
+	DATA_HUB_BME = 1,
+	DATA_HUB_IMU = 2,
+	DATA_HUB_MCP = 3,
+} data_hub_source_t;
+
+/**
+ * @brief Report a failed measurement of a source
+ *        (sensor absent or not initialized, I2C error, no PEPS answer)
+ *
+ * Until its next good measurement, the source is sent with its bit of the
+ * valid mask cleared and all its fields set to their "not available" value
+ * (sentinel, see lorawan_telemetry_payload.h): an old value is never sent
+ * as if it were new. Its age keeps counting from its last good measurement,
+ * so the receiver knows since when the source is failing. The other sources
+ * are not affected.
+ */
+void data_hub_report_error(data_hub_source_t source);
+
+/**
  * @brief Store a BME680 measurement (ThingSAT)
  */
 void data_hub_update_bme(float temperature_c, float pressure_hpa, float humidity_pct);

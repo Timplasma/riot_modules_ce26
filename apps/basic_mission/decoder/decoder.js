@@ -966,6 +966,17 @@ function decode_sensor_block_v1(bytes, idx, len) {
 	s.age_bme_s = na_u8(readUInt8(bytes, idx++));
 	s.age_imu_s = na_u8(readUInt8(bytes, idx++));
 	s.age_mcp_s = na_u8(readUInt8(bytes, idx++));
+	// "ok" : last measurement good ; "error" : failing since age_*_s seconds
+	// (fields are null) ; "never_received" : no measurement since the boot
+	function source_status(valid, age) {
+		return valid ? "ok" : ((age === null) ? "never_received" : "error");
+	}
+	s.status = {
+		peps: source_status(s.peps_valid, s.age_peps_s),
+		bme: source_status(s.bme_valid, s.age_bme_s),
+		imu: source_status(s.imu_valid, s.age_imu_s),
+		mcp: source_status(s.mcp_valid, s.age_mcp_s),
+	};
 
 	var peps = {};
 	peps.battery_bus_mv = na_u16(readUInt16LE(bytes, idx), 1); idx += 2;

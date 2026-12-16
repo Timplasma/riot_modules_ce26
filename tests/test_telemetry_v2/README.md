@@ -68,6 +68,7 @@ Options utiles :
 | `SIM_SPEEDUP` | 10 | facteur d'accélération du temps simulé |
 | `MISSION_TELEMETRY_SF` / `MISSION_STAT_SF` | 9 / 10 | SF des trames |
 | `PERIODIC_CALLBACK_IN_SEC` | 60 | une trame par minute (environ 0,9 % de temps d'émission en SF9) |
+| `SIM_SENSOR_FAULTS` | 0 | `1` : capteurs en panne simulés, pour vérifier les valeurs « non disponible » (voir Critères de réussite) |
 
 `ENABLE_GPS=0` est obligatoire avec le WM1302 (SX1302), qui ne gère pas le fine timestamp.
 
@@ -94,10 +95,11 @@ La carte reçoit aussi ses propres trames : l'hexadécimal d'un paquet reçu se 
 
 - Au démarrage : `INFO: Gateway is started`, puis `INFO: endpoint with devaddr=… defined for SX130x EUI (…)`.
 - Pour **chaque** trame : `RADIO  MIC OK - decrypted PHYPayload == frm (OK)`.
-- TELEMETRY v2 : `FRMPayload=105 o`, avec PEPS, BME, IMU et MCP marqués `valid=true`.
+- TELEMETRY v2 : `FRMPayload=105 o`, avec PEPS, BME, IMU et MCP marqués `ok` au décodage.
 - L'altitude dépasse **32 767 m** (vers 36 km) sans être bloquée.
 - Le plan de vol passe par `GROUND_INIT`, `THINGSAT_CONFIG`, `PEPS_CONFIG`, `PRELAUNCH_NOMINAL`, `ASCENT`, puis `DESCENT` (passivation après 1 h de vol au-dessus de 20 km), et enfin `LANDING`.
 - STAT v2 : `FRMPayload=42 o`, avec la position GNSS.
+- Avec `SIM_SENSOR_FAULTS=1` : le MCP9808 est absent pendant tout le test et le MPU6050 tombe en panne 2 minutes sur 5. Au décodage, `status.mcp` vaut `never_received` ; `status.imu` passe à `error`, avec les champs IMU à `null` et `age_imu_s` qui augmente, puis revient à `ok`. Les autres capteurs et la trame ne sont pas affectés.
 
 ## Test radio (over the air) avec un SDR et GNU Radio
 

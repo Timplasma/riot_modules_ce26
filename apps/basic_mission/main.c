@@ -78,12 +78,70 @@
 
 #define GPS_FIX_MAX_AGE_SECONDS 5U
 
+/*
+ * A failing sensor (absent at boot, or N read errors in a row) is set
+ * "not ready": it is no longer read and its fields are sent as "not
+ * available" (data_hub_report_error). Its initialization is tried again every
+ * SENSOR_REINIT_PERIOD samples. The other sensors, the GNSS and the flight
+ * plan keep running.
+ */
+#ifndef SENSOR_MAX_READ_ERRORS
+#define SENSOR_MAX_READ_ERRORS	3U
+#endif
+#ifndef SENSOR_REINIT_PERIOD
+#define SENSOR_REINIT_PERIOD	6U
+#endif
+
 static char sensor_poll_stack[THREAD_STACKSIZE_MAIN];
 
 // SENSORS
 bme680_t dev;
 mcp9808_t mcp;
 mpu6050_t imu;
+
+typedef struct {
+	bool ready;				/* initialized, read at each sample */
+	uint8_t read_errors;	/* read errors in a row */
+} sensor_state_t;
+
+static sensor_state_t _bme_state;
+static sensor_state_t _mcp_state;
+static sensor_state_t _imu_state;
+
+static bool init_bme(void);
+static bool init_mcp(void);
+static bool init_imu(void);
+
+/* Called before each read : tries again to initialize a sensor not ready */
+static bool sensor_available(sensor_state_t *s, bool (*init)(void), uint32_t sample)
+{
+	if (!s->ready && (sample % SENSOR_REINIT_PERIOD) == 0) {
+		s->ready = init();
+		s->read_errors = 0;
+	}
+	return s->ready;
+}
+
+/* Called after each read : a sensor is set not ready after N errors in a row */
+static void sensor_read_done(sensor_state_t *s, bool ok, data_hub_source_t source,
+			     const char *name)
+{
+	if (ok) {
+		s->read_errors = 0;
+		return;
+	}
+	data_hub_report_error(source);
+	if (!s->ready) {
+		printf("%s : absent, valeurs \"non disponible\" envoyees\n", name);
+		return;
+	}
+	printf("%s : erreur lecture\n", name);
+	if (++s->read_errors >= SENSOR_MAX_READ_ERRORS) {
+		printf("%s : %u erreurs de suite, reinitialisation\n", name,
+		       (unsigned)s->read_errors);
+		s->ready = false;
+	}
+}
 
 static void print_gnss_measurements(void)
 {
@@ -128,6 +186,7 @@ static void print_gnss_measurements(void)
 static void *sensor_poll_thread(void *arg)
 {
 	(void)arg;
+	uint32_t sample_count = 0;
 
 	while (1) {
 		puts("\nINFO: Sensor measurements");
@@ -136,8 +195,11 @@ static void *sensor_poll_thread(void *arg)
 		bme680_protoseed_data_t bme_data;
 		mpu6050_data_t imu_data;
 		int32_t mcp_temperature_centi_c;
+		bool ok;
 
-		if (bme680_protoseed_read(&dev, &bme_data) == 0) {
+		ok = sensor_available(&_bme_state, init_bme, sample_count) &&
+		     bme680_protoseed_read(&dev, &bme_data) == 0;
+		if (ok) {
 			sample.bme_valid = true;
 			sample.pressure_hpa = bme_data.pressure_hpa;
 			sample.temperature_c = bme_data.temperature_c;
@@ -145,19 +207,19 @@ static void *sensor_poll_thread(void *arg)
 					    bme_data.humidity_pct);
 			print_bme(&bme_data);
 		}
-		else {
-			puts("BME680 : erreur lecture");
-		}
+		sensor_read_done(&_bme_state, ok, DATA_HUB_BME, "BME680");
 
-		if (mcp9808_read_centi_c(&mcp, &mcp_temperature_centi_c) == 0) {
+		ok = sensor_available(&_mcp_state, init_mcp, sample_count) &&
+		     mcp9808_read_centi_c(&mcp, &mcp_temperature_centi_c) == 0;
+		if (ok) {
 			data_hub_update_mcp(mcp_temperature_centi_c);
 			print_mcp(mcp_temperature_centi_c);
 		}
-		else {
-			puts("MCP9808 : erreur lecture I2C");
-		}
+		sensor_read_done(&_mcp_state, ok, DATA_HUB_MCP, "MCP9808");
 
-		if (mpu6050_read(&imu, &imu_data) == 0) {
+		ok = sensor_available(&_imu_state, init_imu, sample_count) &&
+		     mpu6050_read(&imu, &imu_data) == 0;
+		if (ok) {
 			sample.imu_valid = true;
 			sample.accel_x_m_s2 = (float)imu_data.ax_cms2 / 100.0f;
 			sample.accel_y_m_s2 = (float)imu_data.ay_cms2 / 100.0f;
@@ -169,9 +231,8 @@ static void *sensor_poll_thread(void *arg)
 			data_hub_update_imu(accel_cms2, gyro_ddps);
 			print_mpu(&imu_data);
 		}
-		else {
-			puts("Erreur lecture I2C MPU-6050");
-		}
+		sensor_read_done(&_imu_state, ok, DATA_HUB_IMU, "MPU-6050");
+		sample_count++;
 
 #if PEPS_TELEMETRY_POLL_ENABLE == 1 && PEPS_TEST_DATA == 0
 		peps_telemetry_t peps_tm;
@@ -179,6 +240,7 @@ static void *sensor_poll_thread(void *arg)
 			data_hub_update_peps(&peps_tm);
 		}
 		else {
+			data_hub_report_error(DATA_HUB_PEPS);
 			puts("PEPS : pas de telemetrie");
 		}
 #endif
@@ -260,40 +322,56 @@ static void start_sensor_polling(void)
 	}
 }
 
-int init_all_sensors_mission(void) {
+static bool init_bme(void)
+{
 	puts("\n=== INIT MODULE BME680_PROTOSEED (CALIBRATION TEMPERATURE) ===");
 
     if (bme680_protoseed_init(&dev) != BME680_OK) {
         puts("Init error BME680 (0x76)");
-        return -1;
+        return false;
     }
     printf("Calib T (via MCP9808) : %+.2f deg C\n",
            (double)bme680_protoseed_get_temp_offset());
+	return true;
+}
 
-
-	
+static bool init_mcp(void)
+{
     puts("\n=== INIT TEMPERATURE SENSOR MCP9808 (0x18) ===");
 
     if (mcp9808_init(&mcp, I2C_DEV(0), MCP9808_ADDR) == 0) {
         puts("MCP9808 identifie (Manuf=0x0054, Dev=0x0400)");
-    } else {
-        puts("Init error MCP9808 (0x18)");
-		return -1;
+		return true;
     }
+    puts("Init error MCP9808 (0x18)");
+	return false;
+}
 
-
+static bool init_imu(void)
+{
 	puts("\n=== INIT MPU-6050 : ACCEL (m/s2) & GYRO (deg and deg/s) ===");
 
 	uint8_t who_am_i = 0;
 
     if (mpu6050_init(&imu, I2C_DEV(0), MPU6050_ADDR, &who_am_i) == 0) {
         printf("MPU-6050 detected ! WHO_AM_I = 0x%02X\n", who_am_i);
-    } else {
-        printf("Erreur init MPU-6050 (addr=0x%02X)\n", MPU6050_ADDR);
-		return -1;
+		return true;
     }
+    printf("Erreur init MPU-6050 (addr=0x%02X)\n", MPU6050_ADDR);
+	return false;
+}
 
-	return 0;
+/*
+ * Initializes every sensor, even when another one fails.
+ * Returns the number of sensors that failed (0 = all ready).
+ */
+int init_all_sensors_mission(void) {
+	_bme_state = (sensor_state_t){ .ready = init_bme() };
+	_mcp_state = (sensor_state_t){ .ready = init_mcp() };
+	_imu_state = (sensor_state_t){ .ready = init_imu() };
+
+	return (_bme_state.ready ? 0 : 1) + (_mcp_state.ready ? 0 : 1) +
+	       (_imu_state.ready ? 0 : 1);
 }
 
 #ifndef NO_SHELL
@@ -375,9 +453,12 @@ int main(void) {
 
 	// Sensors sections
 	flight_plan_init(ztimer_now(ZTIMER_MSEC));
-	bool sensors_initialized = (init_all_sensors_mission() == 0);
-	if (!sensors_initialized) {
-		puts("ERROR: Sensor initialization failed; flight-plan sampling is disabled");
+	const int sensors_failed = init_all_sensors_mission();
+	if (sensors_failed > 0) {
+		printf("WARN: %d sensor(s) failed to start: their fields are sent as "
+		       "\"not available\" and their start is retried; the other "
+		       "sensors, the GNSS and the flight plan keep running\n",
+		       sensors_failed);
 	}
 
 
@@ -391,11 +472,9 @@ int main(void) {
 	}
 #endif
 
-	if (sensors_initialized) {
-		puts("INFO: Initial altitude calibration: keep the device stationary "
-		     "for the first four sensor samples");
-		start_sensor_polling();
-	}
+	puts("INFO: Initial altitude calibration: keep the device stationary "
+	     "for the first four sensor samples");
+	start_sensor_polling();
 
 #if LGW_AUTOSTART_ENABLE == 1
 	puts("INFO: Starting the gateway ...");

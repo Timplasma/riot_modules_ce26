@@ -154,8 +154,9 @@ _Static_assert(sizeof(TelemetryV2Header_t) == 47,
  *
  * Offset Size Field
  *   0     1   block version (TELEMETRY_V2_SENSOR_BLOCK_VERSION)
- *   1     1   valid mask (TELEMETRY_V2_VALID_*)
- *   2     4   age of PEPS, BME, IMU, MCP in seconds (uint8, 255 = never received)
+ *   1     1   valid mask (TELEMETRY_V2_VALID_*) : bit set = last measurement good
+ *   2     4   age of the last good measurement of PEPS, BME, IMU, MCP in
+ *             seconds (uint8, saturated to 254, 255 = never received)
  *   6    30   PEPS (agreed format, Budget_Donnees.xlsx) :
  *               battery bus mV u16, battery shunt uV i32, battery current mA i32,
  *               battery power mW i32, solar bus mV i32, solar current mA i32,
@@ -169,7 +170,15 @@ _Static_assert(sizeof(TelemetryV2Header_t) == 47,
  *  56     2   MCP9808 temperature 0.01 degC i16
  *
  * "Not available" values : i16 0x8000, u16 0xFFFF, i32 0x80000000,
- * u32 0xFFFFFFFF, u8 0xFF
+ * u32 0xFFFFFFFF, u8 0xFF. data_hub.c clamps the ThingSAT measurements to the
+ * next value, so that a real measurement is never read as "not available".
+ *
+ * State of a source, from its valid bit and its age :
+ *   bit 1               : good, fields = last measurement (age seconds old)
+ *   bit 0, age < 255    : failing (absent, I2C error, no answer) since its last
+ *                         good measurement, age seconds ago; fields = "not available"
+ *   bit 0, age = 255    : never received; fields = "not available"
+ * A failing sensor does not stop the other sources nor the frame.
  */
 #define TELEMETRY_V2_SENSOR_BLOCK_VERSION	(1U)
 #define TELEMETRY_V2_SENSOR_BLOCK_SIZE		(58U)

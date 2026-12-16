@@ -60,6 +60,16 @@
 #define SIM_TX_FREQ_HZ			(0UL)
 #endif
 
+/*
+ * Sensor faults, to check the "not available" values end to end (1 = on) :
+ * the MCP9808 is absent during the whole test and the MPU6050 fails during
+ * 2 real minutes out of 5. The decoder must show mcp "never_received",
+ * imu "error" (fields null, age growing) then "ok" again.
+ */
+#ifndef SIM_SENSOR_FAULTS
+#define SIM_SENSOR_FAULTS		(0)
+#endif
+
 /* Simulated flight profile */
 #define SIM_STEP_REAL_MS		(1000U)		/* one simulation step per real second */
 #define SIM_GROUND_DURATION_S	(600.0f)	/* on the ground before take-off */
@@ -229,14 +239,27 @@ static void _simulate_step(uint32_t sim_ms)
 
 	_simulate_gnss(t, h, vz);
 
+	const uint32_t real_min = sim_ms / (1000U * SIM_SPEEDUP) / 60U;
+	const bool imu_fault = SIM_SENSOR_FAULTS && (real_min % 5U) >= 3U;
+
 	data_hub_update_bme(temperature_c, pressure_hpa, humidity_pct);
-	data_hub_update_imu(accel_cms2, gyro_ddps);
-	data_hub_update_mcp((int32_t)(board_temperature_c * 100.0f));
+	if (imu_fault) {
+		data_hub_report_error(DATA_HUB_IMU);
+	}
+	else {
+		data_hub_update_imu(accel_cms2, gyro_ddps);
+	}
+	if (SIM_SENSOR_FAULTS) {
+		data_hub_report_error(DATA_HUB_MCP);
+	}
+	else {
+		data_hub_update_mcp((int32_t)(board_temperature_c * 100.0f));
+	}
 	data_hub_update_peps_test();
 
 	flight_sensor_data_t sample = {
 		.bme_valid = true,
-		.imu_valid = true,
+		.imu_valid = !imu_fault,
 		.gps_fix_valid = true,
 		.gps_altitude_valid = true,
 		.pressure_hpa = pressure_hpa,

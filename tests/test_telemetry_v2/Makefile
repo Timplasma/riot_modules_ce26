@@ -56,6 +56,11 @@ PERIODIC_CALLBACK_IN_SEC ?= 60
 SIM_TX_FREQ_HZ ?= 0
 CFLAGS += -DSIM_TX_FREQ_HZ=$(SIM_TX_FREQ_HZ)UL
 
+# Sensor faults (1 = on) : MCP9808 absent, MPU6050 failing 2 minutes out of 5,
+# to check the "not available" values of the sensor block end to end
+SIM_SENSOR_FAULTS ?= 0
+CFLAGS += -DSIM_SENSOR_FAULTS=$(SIM_SENSOR_FAULTS)
+
 # The simulation feeds the NMEA parser itself : no GNSS reader is started.
 # GPS_I2C_ENABLE=1 only avoids allocating the unused UART reader buffers.
 GPS_I2C_ENABLE = 1

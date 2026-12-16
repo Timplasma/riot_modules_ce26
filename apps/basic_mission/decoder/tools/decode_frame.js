@@ -144,10 +144,10 @@ function summary(d) {
 		const s = d.sensors;
 		if (s && !s.error) {
 			const p = s.peps;
-			lines.push(`  PEPS   valid=${s.peps_valid} age=${v(s.age_peps_s, ' s')} bat=${v(p.battery_bus_mv, ' mV')} ${v(p.battery_current_ma, ' mA')} ${v(p.battery_power_mw, ' mW')} shunt=${v(p.battery_shunt_uv, ' uV')} sol=${v(p.solar_bus_mv, ' mV')} ${v(p.solar_current_ma, ' mA')} ${v(p.solar_power_mw, ' mW')} t=${v(p.temperature_c, ' C')} states=${v(p.states)} err=${v(p.error_mask)}`);
-			lines.push(`  BME    valid=${s.bme_valid} age=${v(s.age_bme_s, ' s')} t=${v(s.bme.temperature_c, ' C')} p=${v(s.bme.pressure_hpa, ' hPa')} h=${v(s.bme.humidity_pct, ' %')}`);
-			lines.push(`  IMU    valid=${s.imu_valid} age=${v(s.age_imu_s, ' s')} acc=[${v(s.imu.accel_x_mg)}, ${v(s.imu.accel_y_mg)}, ${v(s.imu.accel_z_mg)}] mg gyro=[${v(s.imu.gyro_x_dps)}, ${v(s.imu.gyro_y_dps)}, ${v(s.imu.gyro_z_dps)}] deg/s`);
-			lines.push(`  MCP    valid=${s.mcp_valid} age=${v(s.age_mcp_s, ' s')} t=${v(s.mcp_temperature_c, ' C')}`);
+			lines.push(`  PEPS   ${(s.status && s.status.peps) || s.peps_valid} age=${v(s.age_peps_s, ' s')} bat=${v(p.battery_bus_mv, ' mV')} ${v(p.battery_current_ma, ' mA')} ${v(p.battery_power_mw, ' mW')} shunt=${v(p.battery_shunt_uv, ' uV')} sol=${v(p.solar_bus_mv, ' mV')} ${v(p.solar_current_ma, ' mA')} ${v(p.solar_power_mw, ' mW')} t=${v(p.temperature_c, ' C')} states=${v(p.states)} err=${v(p.error_mask)}`);
+			lines.push(`  BME    ${(s.status && s.status.bme) || s.bme_valid} age=${v(s.age_bme_s, ' s')} t=${v(s.bme.temperature_c, ' C')} p=${v(s.bme.pressure_hpa, ' hPa')} h=${v(s.bme.humidity_pct, ' %')}`);
+			lines.push(`  IMU    ${(s.status && s.status.imu) || s.imu_valid} age=${v(s.age_imu_s, ' s')} acc=[${v(s.imu.accel_x_mg)}, ${v(s.imu.accel_y_mg)}, ${v(s.imu.accel_z_mg)}] mg gyro=[${v(s.imu.gyro_x_dps)}, ${v(s.imu.gyro_y_dps)}, ${v(s.imu.gyro_z_dps)}] deg/s`);
+			lines.push(`  MCP    ${(s.status && s.status.mcp) || s.mcp_valid} age=${v(s.age_mcp_s, ' s')} t=${v(s.mcp_temperature_c, ' C')}`);
 		} else if (s && s.error) {
 			lines.push(`  SENSORS ERROR=${s.error}`);
 		} else {

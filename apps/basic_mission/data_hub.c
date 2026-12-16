@@ -29,9 +29,17 @@
 #define CMS2_PER_G	(980.665f)
 
 typedef struct {
-	bool valid;
-	uint32_t time_s;
+	bool received;		/* at least one good measurement */
+	bool valid;			/* last measurement good (else : sentinels are sent) */
+	uint32_t time_s;	/* time of the last good measurement */
 } source_t;
+
+static void _source_ok(source_t *s)
+{
+	s->received = true;
+	s->valid = true;
+	s->time_s = ztimer_now(ZTIMER_SEC);
+}
 
 static mutex_t _lock = MUTEX_INIT;
 
@@ -128,10 +136,11 @@ static uint32_t _hpa_to_pa(float pressure_hpa)
 	return (uint32_t)(pressure_hpa * 100.0f + 0.5f);
 }
 
-/* Age in seconds, saturated to 254 (255 = never received) */
+/* Age of the last good measurement in seconds, saturated to 254
+ * (255 = never received) */
 static uint8_t _age_u8(const source_t *s, uint32_t now_s)
 {
-	if (!s->valid) {
+	if (!s->received) {
 		return NA_U8;
 	}
 	const uint32_t age = now_s - s->time_s;
@@ -146,8 +155,7 @@ void data_hub_update_bme(float temperature_c, float pressure_hpa, float humidity
 	_bme.temperature_centi_c = _f_to_i16(temperature_c, 100.0f);
 	_bme.pressure_pa = _hpa_to_pa(pressure_hpa);
 	_bme.humidity_centi_pct = _f_to_u16(humidity_pct, 100.0f);
-	_bme.src.valid = true;
-	_bme.src.time_s = ztimer_now(ZTIMER_SEC);
+	_source_ok(&_bme.src);
 	mutex_unlock(&_lock);
 }
 
@@ -158,8 +166,7 @@ void data_hub_update_imu(const int32_t accel_cms2[3], const int32_t gyro_ddps[3]
 		_imu.accel_mg[i] = _f_to_i16((float)accel_cms2[i], 1000.0f / CMS2_PER_G);
 		_imu.gyro_ddps[i] = _clamp_i16(gyro_ddps[i]);
 	}
-	_imu.src.valid = true;
-	_imu.src.time_s = ztimer_now(ZTIMER_SEC);
+	_source_ok(&_imu.src);
 	mutex_unlock(&_lock);
 }
 
@@ -167,8 +174,7 @@ void data_hub_update_mcp(int32_t temperature_centi_c)
 {
 	mutex_lock(&_lock);
 	_mcp.temperature_centi_c = _clamp_i16(temperature_centi_c);
-	_mcp.src.valid = true;
-	_mcp.src.time_s = ztimer_now(ZTIMER_SEC);
+	_source_ok(&_mcp.src);
 	mutex_unlock(&_lock);
 }
 
@@ -188,8 +194,27 @@ void data_hub_update_peps_full(const data_hub_peps_t *peps)
 	_peps.temperature_centi_c = peps->temperature_centi_c;
 	_peps.states = peps->states;
 	_peps.error_mask = peps->error_mask;
-	_peps.src.valid = true;
-	_peps.src.time_s = ztimer_now(ZTIMER_SEC);
+	_source_ok(&_peps.src);
+	mutex_unlock(&_lock);
+}
+
+void data_hub_report_error(data_hub_source_t source)
+{
+	mutex_lock(&_lock);
+	switch (source) {
+	case DATA_HUB_PEPS:
+		_peps.src.valid = false;
+		break;
+	case DATA_HUB_BME:
+		_bme.src.valid = false;
+		break;
+	case DATA_HUB_IMU:
+		_imu.src.valid = false;
+		break;
+	case DATA_HUB_MCP:
+		_mcp.src.valid = false;
+		break;
+	}
 	mutex_unlock(&_lock);
 }
 
