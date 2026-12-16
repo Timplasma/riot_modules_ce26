@@ -465,6 +465,23 @@ function main() {
 	if (verbose) {
 		for (const { r, p } of corrupted) {
 			console.log(`CORRUPTED sf=${r.sf} fcnt=${p.fcnt} mic=${p.mic_ok ? 'OK' : 'KO'} crc=${r.crc} phy=${r.phy}`);
+			// where are the errors : compared with the frame sent with this FCnt
+			// (a few scattered bits : noise ; a burst : a burst of interference or
+			// lost samples ; errors growing to the end : clock drift)
+			const s = sent.find((x) => x.fcnt === p.fcnt && x.phy.length === r.phy.length);
+			if (s) {
+				const a = Buffer.from(s.phy, 'hex');
+				const b = Buffer.from(r.phy, 'hex');
+				const bad = [];
+				let bits = 0;
+				for (let i = 0; i < a.length; i++) {
+					let x = a[i] ^ b[i];
+					if (x) bad.push(i);
+					for (; x; x &= x - 1) bits++;
+				}
+				console.log(`          ${bits} bit error(s) in ${bad.length} of ${a.length} bytes, ` +
+					`bytes ${bad.join(',')}`);
+			}
 		}
 		for (const s of win.filter((x) => !x.rx.length)) {
 			console.log(`LOST ${s.type} fcnt=${s.fcnt} sf=${s.sf}${s.freq ? ' freq=' + s.freq : ''}`);
