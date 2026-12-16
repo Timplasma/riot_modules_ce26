@@ -164,10 +164,8 @@ int init_all_sensors_mission(void) {
 
 	puts("\n=== INIT MPU-6050 : ACCEL (m/s2) & GYRO (deg and deg/s) ===");
 
-	uint8_t who_am_i = 0;
-
-    if (mpu6050_init(&imu, I2C_DEV(0), MPU6050_ADDR, &who_am_i) == 0) {
-        printf("MPU-6050 detected ! WHO_AM_I = 0x%02X\n", who_am_i);
+    if (mpu6050_init(&imu, I2C_DEV(0), MPU6050_ADDR) == 0) {
+        puts("MPU-6050 initialise !");
     } else {
         printf("Erreur init MPU-6050 (addr=0x%02X)\n", MPU6050_ADDR);
     }
