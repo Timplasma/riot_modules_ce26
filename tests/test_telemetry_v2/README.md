@@ -173,11 +173,23 @@ Chaque trame reçue s'affiche sous la forme `SDR t=… sf=9 freq=869525000 crc=1
 
 ### 5. Calculer les KPI
 
+Toutes les trames reçues sont enregistrées dans le fichier `--out` de `sdr_rx_lora.py` (par défaut `sdr_rx.txt` dans le dossier courant), à raison d'une ligne `SDR …` par trame. Les nouvelles trames sont ajoutées à la fin du fichier : pour une nouvelle session, utilise un autre nom de fichier ou supprime l'ancien. Node se lance sur la machine de réception (`sudo apt install -y nodejs`) ou sur une autre machine, après copie de ce fichier.
+
 ```bash
+cd ~/thingsat_dev/riot_modules_ce26/apps/basic_mission/decoder/tools
 K="--nwkskey BABECAFE12345678BABECAFE12345678 --appskey CAFEBABE12345678CAFEBABE12345678"
+
+# Station de réception seule (pas de console de la carte) : pertes déduites des trous de FCnt
+node ota_kpi.js --sdr ~/sdr_rx.txt $K --verbose
+
+# Contenu décodé de toutes les trames reçues
+node decode_frame.js --log ~/sdr_rx.txt $K
+
+# Avec en plus la console de la carte : comparaison trame par trame, au bit près
 node ota_kpi.js --board ~/board.txt --sdr ~/sdr_rx.txt $K --verbose
-node decode_frame.js --phy <hex d'une ligne SDR> $K        # contenu d'une trame reçue
 ```
+
+Sans console, chaque trame augmente le FCnt de 1 : un FCnt manquant est une trame perdue. Les trames émises avant la première trame reçue ou après la dernière ne sont pas visibles. Lance donc le SDR **avant** d'appuyer sur RESET de la carte. Un reset de la carte (FCnt qui repart à 0) ouvre une nouvelle session.
 
 | KPI | Mesure | Objectif sur banc |
 |---|---|---|

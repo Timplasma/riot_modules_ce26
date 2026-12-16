@@ -10,6 +10,11 @@
  * By default only the frames sent while the SDR was listening are counted
  * (from the first to the last frame received). --all counts every sent frame.
  *
+ * Without --board (receiving station only, no console on the board), the
+ * losses are found from the gaps of the frame counter (FCnt + 1 per frame):
+ *
+ *   node ota_kpi.js --sdr sdr_rx.txt --nwkskey <hex> --appskey <hex> [--verbose]
+ *
  * Exit code : 0 if every KPI passes, 2 otherwise.
  */
 
@@ -50,11 +55,187 @@ function pct(a, b) {
 	return b ? (100 * a / b).toFixed(1) + ' %' : 'n/a';
 }
 
+function readSdr(file) {
+	if (!file) {
+		console.error('missing --sdr');
+		process.exit(1);
+	}
+	const rx = [];
+	for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+		const m = SDR_RE.exec(line);
+		if (m) {
+			rx.push({ t: parseFloat(m[1]), sf: parseInt(m[2], 10), freq: parseInt(m[3], 10),
+				crc: m[4], phy: m[6].toLowerCase() });
+		}
+	}
+	return rx;
+}
+
+const TYPE_NAMES = { 7: 'TLMV2', 8: 'STATV2', 5: 'TLMV1', 6: 'STATV1' };
+
+/*
+ * Receiving station only : the board console is not available.
+ * Every frame increments the FCnt by one, so a missing FCnt is a lost frame.
+ * A board reset (FCnt going back) starts a new session.
+ */
+function rxOnly(rx, nwkskey, appskey, decodeUp, verbose) {
+	const frames = rx.map((r) => {
+		let p = null;
+		try {
+			p = parsePhy(Buffer.from(r.phy, 'hex'), nwkskey, appskey);
+		} catch (e) {
+			p = null;
+		}
+		return { r, p };
+	});
+
+	// our device : the DevAddr of the frames whose MIC is valid with the keys
+	const counts = new Map();
+	for (const f of frames.filter((x) => x.p && x.p.mic_ok)) {
+		counts.set(f.p.devaddr, (counts.get(f.p.devaddr) || 0) + 1);
+	}
+	if (!counts.size) {
+		console.error(`${rx.length} frame(s) received, none with a valid MIC : wrong keys, or nothing received from the board`);
+		process.exit(2);
+	}
+	const devaddr = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+
+	const ours = [];
+	const seen = new Set();
+	const cls = { corrupted: 0, passedCrc: 0, foreign: 0, crcKo: 0, decodeKo: 0, dup: 0 };
+	for (const f of frames) {
+		if (f.r.crc === '0') cls.crcKo++;
+		if (f.p && f.p.mic_ok && f.p.devaddr === devaddr) {
+			if (seen.has(f.r.phy)) {
+				cls.dup++;
+				continue;
+			}
+			seen.add(f.r.phy);
+			const d = decodeUp([...f.p.frm], f.p.fport);
+			if (d.error) cls.decodeKo++;
+			ours.push({ ...f, d });
+		} else if (f.p && f.p.devaddr === devaddr) {
+			cls.corrupted++;
+			if (f.r.crc !== '0') cls.passedCrc++;
+		} else {
+			cls.foreign++;
+		}
+	}
+
+	// sessions (a reset of the board restarts the FCnt)
+	const sessions = [];
+	let cur = null;
+	for (const f of ours) {
+		if (!cur || f.p.fcnt <= cur[cur.length - 1].p.fcnt) {
+			cur = [];
+			sessions.push(cur);
+		}
+		cur.push(f);
+	}
+
+	// type of a lost frame : from the FCnt pattern, when every received frame follows it
+	// (tests/test_telemetry_v2 : STAT v2 when FCnt % 3 == 2, TELEMETRY v2 otherwise)
+	const patternOk = ours.every((f) => (f.p.fport === 8) === (f.p.fcnt % 3 === 2));
+	const lostType = (fcnt) => (patternOk ? (fcnt % 3 === 2 ? 8 : 7) : null);
+
+	const perType = new Map();
+	const lost = [];
+	let expected = 0;
+	let maxBurst = 0;
+	for (const s of sessions) {
+		const first = s[0].p.fcnt;
+		const last = s[s.length - 1].p.fcnt;
+		const got = new Set(s.map((f) => f.p.fcnt));
+		expected += last - first + 1;
+		let run = 0;
+		for (let c = first; c <= last; c++) {
+			if (got.has(c)) {
+				run = 0;
+				continue;
+			}
+			run++;
+			maxBurst = Math.max(maxBurst, run);
+			lost.push({ fcnt: c, fport: lostType(c) });
+		}
+	}
+	for (const f of ours) {
+		const t = perType.get(f.p.fport) || { rx: 0, lost: 0, sf: f.r.sf, len: f.r.phy.length / 2 };
+		t.rx++;
+		perType.set(f.p.fport, t);
+	}
+	for (const l of lost.filter((x) => x.fport !== null)) {
+		const t = perType.get(l.fport);
+		if (t) t.lost++;
+	}
+
+	console.log(`Receiver only (no board console) : DevAddr ${devaddr.toString(16).padStart(8, '0')}, ` +
+		`${sessions.length} session(s), FCnt ${sessions.map((s) => `${s[0].p.fcnt}..${s[s.length - 1].p.fcnt}`).join(', ')}`);
+	console.log(`SDR   : ${rx.length} frame(s) decoded, ${ours.length} of ours with a valid MIC, ` +
+		`${cls.corrupted} ours but corrupted, ${cls.foreign} foreign/noise, ${cls.crcKo} PHY CRC KO, ${cls.dup} duplicate(s)`);
+	console.log('');
+
+	let pass = true;
+	for (const [fport, t] of [...perType.entries()].sort((a, b) => a[0] - b[0])) {
+		const name = TYPE_NAMES[fport] || `FPort${fport}`;
+		const lostTxt = patternOk ? `lost ${String(t.lost).padStart(4)}  PER ${pct(t.lost, t.rx + t.lost).padStart(7)}` : 'lost    ?';
+		const per = patternOk ? t.lost / (t.rx + t.lost) : 0;
+		console.log(`${name.padEnd(6)} SF${t.sf}  PHY ${String(t.len).padStart(3)} o  ToA ${timeOnAirMs(t.sf, t.len).toFixed(0)} ms` +
+			`  received ${String(t.rx).padStart(4)}  ${lostTxt}${patternOk ? (per <= PER_MAX ? '  OK' : '  KO') : ''}`);
+		if (per > PER_MAX) pass = false;
+	}
+	const perAll = expected ? lost.length / expected : 0;
+	console.log(`ALL    expected ${expected} (FCnt gaps)  received ${ours.length}  lost ${lost.length}  PER ${pct(lost.length, expected)}` +
+		`  max lost in a row ${maxBurst}  ${perAll <= PER_MAX ? 'OK' : 'KO'}`);
+	if (perAll > PER_MAX) pass = false;
+	console.log('  (frames sent before the first or after the last frame received can not be seen without the board console)');
+
+	console.log('');
+	const check = (label, ok) => {
+		console.log(`${ok ? 'OK' : 'KO'}  ${label}`);
+		if (!ok) pass = false;
+	};
+	check(`every frame of ours decoded without error (${cls.decodeKo} KO)`, cls.decodeKo === 0);
+	check(`no corrupted frame passes the PHY CRC (${cls.passedCrc})`, cls.passedCrc === 0);
+	if (cls.corrupted - cls.passedCrc) {
+		console.log(`    (${cls.corrupted - cls.passedCrc} corrupted frame(s) dropped by the PHY CRC : counted as lost)`);
+	}
+
+	const ts = ours.map((f) => f.r.t);
+	const spanS = Math.max(...ts) - Math.min(...ts);
+	if (ours.length > 1 && spanS > 0 && expected > sessions.length) {
+		const airMs = ours.reduce((acc, f) => acc + timeOnAirMs(f.r.sf, f.r.phy.length / 2), 0);
+		console.log(`\nInterval between frames ${(spanS / (expected - sessions.length)).toFixed(1)} s on average, ` +
+			`duty cycle >= ${(100 * airMs / 1000 / spanS).toFixed(2)} % over ${(spanS / 60).toFixed(1)} min`);
+	}
+
+	if (verbose) {
+		console.log('');
+		for (const f of ours) {
+			const d = f.d;
+			const extra = d.payload_type === 'telemetry_v2'
+				? `alt=${d.altitude} m phase=${d.flight_phase_name} p=${d.pressure_hpa} hPa`
+				: `lat=${d.latitude} lon=${d.longitude} alt=${d.altitude} m`;
+			console.log(`RX   FCnt ${String(f.p.fcnt).padStart(5)} ${(TYPE_NAMES[f.p.fport] || f.p.fport).toString().padEnd(6)} SF${f.r.sf} ${extra}`);
+		}
+		for (const l of lost) {
+			console.log(`LOST FCnt ${String(l.fcnt).padStart(5)} ${l.fport ? TYPE_NAMES[l.fport] : ''}`);
+		}
+	}
+
+	console.log(`\nRESULT : ${pass ? 'PASS' : 'FAIL'}`);
+	process.exit(pass ? 0 : 2);
+}
+
 function main() {
 	const nwkskey = key('--nwkskey');
 	const appskey = key('--appskey');
 	const verbose = process.argv.includes('--verbose');
 	const decodeUp = loadDecoder();
+
+	if (arg('--board') === undefined) {
+		rxOnly(readSdr(arg('--sdr')), nwkskey, appskey, decodeUp, verbose);
+		return;
+	}
 
 	// ---- frames sent by the board
 	const sent = [];
@@ -71,14 +252,7 @@ function main() {
 	const ourDevaddrs = new Set(sent.map((s) => s.devaddr));
 
 	// ---- frames received by the SDR
-	const rx = [];
-	for (const line of fs.readFileSync(arg('--sdr'), 'utf8').split(/\r?\n/)) {
-		const m = SDR_RE.exec(line);
-		if (m) {
-			rx.push({ t: parseFloat(m[1]), sf: parseInt(m[2], 10), freq: parseInt(m[3], 10),
-				crc: m[4], phy: m[6].toLowerCase() });
-		}
-	}
+	const rx = readSdr(arg('--sdr'));
 	if (!sent.length || !rx.length) {
 		console.error(`${sent.length} frame(s) sent, ${rx.length} frame(s) received : nothing to compare`);
 		process.exit(2);

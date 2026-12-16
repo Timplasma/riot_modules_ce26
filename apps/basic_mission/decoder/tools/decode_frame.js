@@ -12,9 +12,12 @@
  *   #    endpoints_dev.inc / endpoints_prod.inc)
  *   node decode_frame.js --phy <hex> --nwkskey <hex> --appskey <hex>
  *
- *   # 3. Console log file: decodes every "TLMV2 ..." / "STATV2 ... frm=... phy=..."
- *   #    line (with --nwkskey/--appskey, the PHYPayload is also checked against frm)
+ *   # 3. Log file: decodes every "TLMV2 ..." / "STATV2 ... frm=... phy=..." line
+ *   #    of the board console (with --nwkskey/--appskey, the PHYPayload is also
+ *   #    checked against frm) and every "SDR ... phy=..." line of sdr_rx_lora.py
+ *   #    (receiving station : the keys are needed to check and decrypt)
  *   node decode_frame.js --log console.txt [--nwkskey <hex> --appskey <hex>]
+ *   node decode_frame.js --log sdr_rx.txt --nwkskey <hex> --appskey <hex>
  *
  * Add --json to print the full decoded object.
  */
@@ -198,8 +201,33 @@ function main() {
 		}
 	} else if (arg('--log') !== undefined) {
 		const re = /(TLMV2|STATV2) devaddr=([0-9a-f]+) fcnt=(\d+) fport=(\d+) sf=(\d+) frm=([0-9a-f]*) phy=([0-9a-f]+)/i;
+		const sdrRe = /SDR t=([\d.]+) sf=(\d+) freq=(\d+) crc=([01?]) len=(\d+) phy=([0-9a-f]+)/i;
 		let count = 0;
 		for (const line of fs.readFileSync(arg('--log'), 'utf8').split(/\r?\n/)) {
+			const s = sdrRe.exec(line);
+			if (s) {
+				// frame received by the SDR (sdr_rx_lora.py) : encrypted PHYPayload
+				count++;
+				const t = new Date(parseFloat(s[1]) * 1000).toISOString().replace('T', ' ').slice(0, 19);
+				let r = null;
+				try {
+					r = parsePhy(Buffer.from(s[6], 'hex'), nwkskey, appskey);
+				} catch (e) {
+					console.log(`#${count} SDR ${t} SF${s[2]} crc=${s[4]} : not a LoRaWAN data frame (${e.message})`);
+					continue;
+				}
+				console.log(`#${count} SDR ${t} SF${s[2]} crc=${s[4]} DevAddr=${r.devaddr.toString(16).padStart(8, '0')} ` +
+					`FCnt=${r.fcnt} FPort=${r.fport} PHY=${s[6].length / 2} o` +
+					(r.mic_ok === undefined ? '' : (r.mic_ok ? ' (MIC OK)' : ' (MIC KO : other device or corrupted)')));
+				if (r.mic_ok === false) {
+					errors++;
+				} else if (r.frm) {
+					show(decodeUp([...r.frm], r.fport));
+				} else {
+					console.log('  (give --nwkskey and --appskey to check and decrypt)');
+				}
+				continue;
+			}
 			const m = re.exec(line);
 			if (!m) continue;
 			count++;
