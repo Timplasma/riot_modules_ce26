@@ -12,7 +12,7 @@
  *
  * Keeps the latest measurement of every source with its timestamp:
  *   - ThingSAT sensors (I2C) : BME680, MPU6050, MCP9808
- *   - PEPS subsystem (UART 0) : battery, solar, temperature, states
+ *   - PEPS subsystem (UART 1) : battery, solar, temperature, states
  * and builds the sensor block v1 sent into TELEMETRY v2 (see
  * lorawan_telemetry_payload.h and Budget_Donnees.md).
  *
@@ -94,7 +94,7 @@ typedef struct {
 void data_hub_update_peps_full(const data_hub_peps_t *peps);
 
 /**
- * @brief Store a PEPS telemetry received by peps_link (UART 0)
+ * @brief Store a PEPS telemetry received by peps_link (UART 1)
  *
  * The fields of the agreed PEPS format that peps_telemetry_t does not
  * provide yet (shunt voltage, powers, states) are sent as "not available".

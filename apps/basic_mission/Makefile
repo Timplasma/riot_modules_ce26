@@ -248,18 +248,22 @@ endif
 OPENLOG_BAUDRATE ?= 115200
 CFLAGS += -DSTDIO_UART_BAUDRATE=$(OPENLOG_BAUDRATE)
 
+# UARTs : UART 0 = Raspberry Pi (Ra) and ST-Link USB, UART 1 = PEPS.
+# UART 1 is also the UART of the GNSS module in UART mode : with the PEPS
+# polling, the GNSS must be read over I2C.
+ifeq ($(PEPS_TELEMETRY_POLL_ENABLE),1)
+ifneq ($(GPS_I2C_ENABLE),1)
+$(error PEPS_TELEMETRY_POLL_ENABLE=1 uses UART 1, the GNSS UART : read the GNSS over I2C (GPS_I2C_ENABLE=1))
+endif
+endif
+
 # Console (stdio) target
-#   STDIO_TARGET=null  : no console, UART 0 is reserved for the PEPS (default)
-#   STDIO_TARGET=uart0 : console on UART 0 / ST-Link USB (tests with simulated PEPS data)
-#   STDIO_TARGET=ra    : console on UART 1 towards the Raspberry Pi (Ra) ; needs GPS_I2C_ENABLE=1
+#   STDIO_TARGET=null  : no console (default ; UART 0 left to the Raspberry Pi link)
+#   STDIO_TARGET=uart0 : console on UART 0 / ST-Link USB (tests)
+#   STDIO_TARGET=ra    : same UART as uart0 : console towards the Raspberry Pi (Ra)
 STDIO_TARGET ?= null
 ifeq ($(STDIO_TARGET),null)
 USEMODULE += stdio_null
-else ifeq ($(STDIO_TARGET),ra)
-ifneq ($(GPS_I2C_ENABLE),1)
-$(error STDIO_TARGET=ra uses UART 1 : the GNSS must be read over I2C (GPS_I2C_ENABLE=1))
-endif
-CFLAGS += -DSTDIO_UART_DEV=UART_DEV\(1\)
 endif
 
 #USEMODULE += periph_rtc

@@ -59,8 +59,8 @@ CFLAGS += -DMISSION_RF_POWER=$(MISSION_RF_POWER)
 CFLAGS += -DMISSION_TELEMETRY_SF=$(MISSION_TELEMETRY_SF)
 CFLAGS += -DMISSION_STAT_SF=$(MISSION_STAT_SF)
 
-# PEPS telemetry polling on UART 0 for the TELEMETRY v2 sensor block
-# (requires UART 0 to be free : stdio_null)
+# PEPS telemetry polling on UART 1 for the TELEMETRY v2 sensor block
+# (UART 1 is also the GNSS UART : requires GPS_I2C_ENABLE=1, checked in Makefile)
 PEPS_TELEMETRY_POLL_ENABLE ?= 0
 CFLAGS += -DPEPS_TELEMETRY_POLL_ENABLE=$(PEPS_TELEMETRY_POLL_ENABLE)
 

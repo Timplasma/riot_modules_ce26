@@ -218,3 +218,30 @@ Sans console, chaque trame augmente le FCnt de 1 : un FCnt manquant est une tram
 ### 6. Marge de liaison (facultatif)
 
 Par câble, augmente l'atténuation de 5 dB en 5 dB, avec une session de 10 minutes à chaque palier, jusqu'à ce que le PER dépasse 10 %. La marge vaut l'atténuation à ce point moins les pertes réelles attendues. À 35 km et 868 MHz, l'affaiblissement en espace libre est d'environ **122 dB**. À la réception, compte ≈ -130 dBm en SF9 et ≈ -133 dBm en SF10 pour un SX1302 ; un SDR sans LNA est 10 à 15 dB moins sensible. Pour la station sol, prévois donc un LNA et un filtre 868 MHz.
+
+### 7. Firmware de mission réel (`apps/basic_mission`)
+
+Même chaîne de réception, mais avec le vrai firmware : vrais capteurs, GNSS XA1110 en I2C, saut de fréquence sur les 8 canaux. Les réglages ci-dessous gardent les SF de vol (SF9 pour TELEMETRY v2, SF10 pour le reste) et une trame par minute, pour rester sous 1 % de temps d'émission par sous-bande :
+
+```bash
+cd ~/thingsat_dev/riot_modules_ce26/apps/basic_mission
+make clean
+make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 GPS_I2C_ENABLE=1 STDIO_TARGET=uart0 PEPS_TEST_DATA=1 \
+     MISSION_SF=10 MISSION_TELEMETRY_SF=9 MISSION_STAT_SF=10 PERIODIC_CALLBACK_IN_SEC=60 -j 8 flash
+```
+
+- **Trames émises** (liste de développement, 8 trames, une par minute) : TELEMETRY v2 ×4, APRS LoRaWAN, APRS AX.25, EWSS et STAT v2. L'APRS AX.25 part sur 868,3 MHz en 250 kHz de largeur et SF7 : le SDR ne le décode pas, ce qui est normal, et il n'utilise pas de FCnt.
+- **PEPS** : `PEPS_TEST_DATA=1` envoie des valeurs fictives. Avec le vrai PEPS branché sur l'UART 1 (USART1, broches D4/D5, selon les cavaliers JP3/JP4), remplace-le par `PEPS_TELEMETRY_POLL_ENABLE=1`. Le GNSS doit alors être en I2C (`GPS_I2C_ENABLE=1`), car l'UART 1 est aussi celle du GNSS en mode UART.
+- **GNSS** : sans fix (en intérieur), la position vaut 0. Place l'antenne près d'une fenêtre ou dehors, et compte quelques minutes pour le premier fix.
+- **Plan de vol** : avec les vraies mesures, la carte reste au sol (`PRELAUNCH_NOMINAL`). C'est normal.
+
+KPI depuis la station de réception seule (la console de la carte n'affiche pas les STAT v2) :
+
+```bash
+node ota_kpi.js --sdr ~/sdr_mission.txt $K --verbose
+node decode_frame.js --log ~/sdr_mission.txt $K
+```
+
+Le PER global (trous de FCnt) est valable. Le PER par type et par canal ne l'est pas, car la liste de la mission ne suit pas le motif de l'application de test : `ota_kpi.js` l'indique.
+
+**Test de panne réelle** : pendant la réception, débranche un capteur, par exemple le MCP9808. Les TELEMETRY v2 suivantes doivent montrer `MCP error`, avec un âge qui augmente, alors que les autres capteurs restent `ok`. Rebranche-le : il est réinitialisé dans les 6 mesures suivantes et repasse à `ok`.

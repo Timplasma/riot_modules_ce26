@@ -2,8 +2,9 @@
 #include "ztimer.h"
 #include "peps_link.h"
 
+/* The PEPS is on UART 1 (the console stays on UART 0 / ST-Link USB) */
 #ifndef PEPS_UART_DEV
-#define PEPS_UART_DEV UART_DEV(0)
+#define PEPS_UART_DEV UART_DEV(1)
 #endif
 
 int main(void)

@@ -47,9 +47,10 @@
 #include "data_hub.h"
 
 /*
- * PEPS telemetry polling on UART 0 (Th <-- UART 0 --> PEPS).
- * Disabled by default: UART 0 is the stdio UART unless stdio_null is used,
- * and the PEPS start-up sequence is owned by the flight plan.
+ * PEPS telemetry polling on UART 1 (Th <-- UART 1 --> PEPS ; the Raspberry Pi
+ * is on UART 0). UART 1 is also the UART of the GNSS module in UART mode :
+ * the GNSS must be read over I2C (GPS_I2C_ENABLE=1, checked by the Makefile).
+ * Disabled by default: the PEPS start-up sequence is owned by the flight plan.
  */
 #ifndef PEPS_TELEMETRY_POLL_ENABLE
 #define PEPS_TELEMETRY_POLL_ENABLE	0
@@ -59,7 +60,7 @@
 #define PEPS_TEST_DATA				0
 #endif
 #ifndef PEPS_UART_DEV
-#define PEPS_UART_DEV				UART_DEV(0)
+#define PEPS_UART_DEV				UART_DEV(1)
 #endif
 #if PEPS_TELEMETRY_POLL_ENABLE == 1
 #include "peps_link.h"
