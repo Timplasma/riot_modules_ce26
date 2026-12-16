@@ -399,7 +399,9 @@ void mission_period_cb(struct lgw_pkt_tx_s *lgw_pkt_tx_s) {
 
 		uint8_t phypayload_size;
 		bool res;
-		switch (counter++ % ARRAY_SIZE(message_types)) {
+		// message type of the current slot of the list MISSION_MESSAGES_TYPE
+		// (switching on the slot index would send the types 0, 1, 2 ... instead)
+		switch (message_types[counter++ % ARRAY_SIZE(message_types)]) {
 		case RANGE1_PAYLOAD:
 			res = _set_phy_payload_range1(phypayload, &phypayload_size);
 			if (!res) {
