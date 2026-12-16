@@ -15,6 +15,9 @@
  *
  *   node ota_kpi.js --sdr sdr_rx.txt --nwkskey <hex> --appskey <hex> [--verbose]
  *
+ * When the board hops over the 8 channels of the plan, the PER is also given
+ * per channel and the duty cycle per sub-band (EU868 limits).
+ *
  * Exit code : 0 if every KPI passes, 2 otherwise.
  */
 
@@ -53,6 +56,47 @@ function timeOnAirMs(sf, len, preamble = 8) {
 
 function pct(a, b) {
 	return b ? (100 * a / b).toFixed(1) + ' %' : 'n/a';
+}
+
+// LoRaWAN EU868 sub-bands (ETSI EN 300 220) and their duty-cycle limit
+const SUBBANDS = [
+	{ name: 'g  863.0-868.0 ', lo: 863.0e6, hi: 868.0e6, max: 0.01 },
+	{ name: 'g1 868.0-868.6 ', lo: 868.0e6, hi: 868.6e6, max: 0.01 },
+	{ name: 'g2 868.7-869.2 ', lo: 868.7e6, hi: 869.2e6, max: 0.001 },
+	{ name: 'g3 869.4-869.65', lo: 869.4e6, hi: 869.65e6, max: 0.10 },
+	{ name: 'g4 869.7-870.0 ', lo: 869.7e6, hi: 870.0e6, max: 0.01 },
+];
+// Duty cycle judged only over a long enough test (shown otherwise)
+const DUTY_MIN_SPAN_S = 300;
+
+/*
+ * Duty cycle per sub-band. frames : [{ freq (Hz), toaMs }] in the order they
+ * were sent, spanS : time from the first to the last one. The last frame is not
+ * counted (the observation ends when it starts). lowerBound : some frames
+ * could not be counted (their channel is unknown), the values are minimums.
+ * Returns false when a limit is exceeded over a long enough test.
+ */
+function dutyCycle(frames, spanS, lowerBound) {
+	if (frames.length < 2 || !(spanS > 0)) return true;
+	const air = new Map();
+	for (const f of frames.slice(0, -1)) {
+		const b = SUBBANDS.find((x) => f.freq >= x.lo && f.freq < x.hi);
+		const name = b ? b.name : `out of the sub-bands (${(f.freq / 1e6).toFixed(3)} MHz)`;
+		air.set(name, { b, ms: ((air.get(name) || {}).ms || 0) + f.toaMs });
+	}
+	const judged = spanS >= DUTY_MIN_SPAN_S;
+	console.log(`\nDuty cycle per sub-band over ${(spanS / 60).toFixed(1)} min` +
+		(judged ? '' : ` (test shorter than ${DUTY_MIN_SPAN_S / 60} min : not judged)`) + ' :');
+	let ok = true;
+	const rows = [...air.entries()].sort((x, y) => (x[1].b ? x[1].b.lo : Infinity) - (y[1].b ? y[1].b.lo : Infinity));
+	for (const [name, { b, ms }] of rows) {
+		const dc = ms / 1000 / spanS;
+		const within = b !== undefined && dc <= b.max;
+		console.log(`  ${name} MHz : ${lowerBound ? '>= ' : ''}${(100 * dc).toFixed(2)} %` +
+			(b ? `  (limit ${100 * b.max} %)` : '') + (judged ? (within ? '  OK' : '  KO') : ''));
+		if (judged && !within) ok = false;
+	}
+	return ok;
 }
 
 function readSdr(file) {
@@ -189,6 +233,29 @@ function rxOnly(rx, nwkskey, appskey, decodeUp, verbose) {
 	if (perAll > PER_MAX) pass = false;
 	console.log('  (frames sent before the first or after the last frame received can not be seen without the board console)');
 
+	// ---- per channel, when the board hops : the channel of a lost frame is known
+	// when every received frame follows channel = f(FCnt % HOP_N)
+	// (tests/test_telemetry_v2 : channel index = FCnt % 8)
+	const HOP_N = 8;
+	const hop = new Map();
+	let hopOk = true;
+	for (const f of ours) {
+		const k = f.p.fcnt % HOP_N;
+		if (hop.has(k) && hop.get(k) !== f.r.freq) hopOk = false;
+		hop.set(k, f.r.freq);
+	}
+	const freqOf = (fcnt) => (hopOk ? hop.get(fcnt % HOP_N) : undefined);
+	const chFreqs = [...new Set(ours.map((f) => f.r.freq))].sort((a, b) => a - b);
+	if (chFreqs.length > 1) {
+		console.log(`\nPer channel${hopOk ? '' : ' (channel of the lost frames unknown : it does not follow the FCnt)'} :`);
+		for (const fr of chFreqs) {
+			const rxN = ours.filter((f) => f.r.freq === fr).length;
+			const lostN = lost.filter((l) => freqOf(l.fcnt) === fr).length;
+			console.log(`  ${(fr / 1e6).toFixed(3)} MHz : received ${String(rxN).padStart(4)}` +
+				(hopOk ? `  lost ${String(lostN).padStart(4)}  PER ${pct(lostN, rxN + lostN)}` : ''));
+		}
+	}
+
 	console.log('');
 	const check = (label, ok) => {
 		console.log(`${ok ? 'OK' : 'KO'}  ${label}`);
@@ -205,7 +272,30 @@ function rxOnly(rx, nwkskey, appskey, decodeUp, verbose) {
 	if (ours.length > 1 && spanS > 0 && expected > sessions.length) {
 		const airMs = ours.reduce((acc, f) => acc + timeOnAirMs(f.r.sf, f.r.phy.length / 2), 0);
 		console.log(`\nInterval between frames ${(spanS / (expected - sessions.length)).toFixed(1)} s on average, ` +
-			`duty cycle >= ${(100 * airMs / 1000 / spanS).toFixed(2)} % over ${(spanS / 60).toFixed(1)} min`);
+			`total duty cycle >= ${(100 * airMs / 1000 / spanS).toFixed(2)} % over ${(spanS / 60).toFixed(1)} min`);
+
+		// every frame sent between the first and the last one received, lost ones
+		// included when their type and channel are known
+		const byFcnt = new Map(ours.map((f) => [`${sessions.findIndex((s) => s.includes(f))}:${f.p.fcnt}`, f]));
+		const sentFrames = [];
+		let partial = false;
+		sessions.forEach((s, si) => {
+			for (let c = s[0].p.fcnt; c <= s[s.length - 1].p.fcnt; c++) {
+				const f = byFcnt.get(`${si}:${c}`);
+				if (f) {
+					sentFrames.push({ freq: f.r.freq, toaMs: timeOnAirMs(f.r.sf, f.r.phy.length / 2) });
+					continue;
+				}
+				const t = perType.get(lostType(c));
+				const fr = freqOf(c);
+				if (t && fr) {
+					sentFrames.push({ freq: fr, toaMs: timeOnAirMs(t.sf, t.len) });
+				} else {
+					partial = true;
+				}
+			}
+		});
+		if (!dutyCycle(sentFrames, spanS, partial)) pass = false;
 	}
 
 	if (verbose) {
@@ -364,7 +454,11 @@ function main() {
 	const rxT = rx.map((r) => r.t);
 	const spanS = Math.max(...rxT) - Math.min(...rxT);
 	if (spanS > 0) {
-		console.log(`\nTime on air ${(airMs / 1000).toFixed(1)} s over ${(spanS / 60).toFixed(1)} min : duty cycle ${(100 * airMs / 1000 / spanS).toFixed(2)} %`);
+		console.log(`\nTime on air ${(airMs / 1000).toFixed(1)} s over ${(spanS / 60).toFixed(1)} min : total duty cycle ${(100 * airMs / 1000 / spanS).toFixed(2)} % (the limits apply per sub-band)`);
+		if (win.every((s) => s.freq)) {
+			const frames = win.map((s) => ({ freq: s.freq, toaMs: timeOnAirMs(s.sf, s.phy.length / 2) }));
+			if (!dutyCycle(frames, spanS, false)) pass = false;
+		}
 	}
 
 	if (verbose) {

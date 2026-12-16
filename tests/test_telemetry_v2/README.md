@@ -141,37 +141,45 @@ uhd_usrp_probe                                  # charge le FPGA et affiche les 
 - Liaison par câble : mets **au moins 40 dB d'atténuation** entre la carte (jusqu'à +16 dBm) et l'entrée du SDR (-15 dBm maximum pour un USRP-2900 / B200).
 - À l'air libre sur un banc, place la carte à 2–5 m du SDR. Un gain trop fort sature le SDR et fait *perdre* des trames : baisse `--gain` si la réception est mauvaise de près.
 
-### 3. Compiler sur une seule fréquence
+### 3. Compiler : saut de fréquence, comme en vol
 
-Par défaut, la carte change de canal à chaque trame (8 canaux, de 867,1 à 868,5 MHz), comme en vol. Un seul décodeur SDR ne suit qu'un seul canal, donc on fixe la fréquence pour ce test :
+Par défaut, la carte change de canal à chaque trame et parcourt les 8 canaux du plan de vol : 868,1, 868,3, 868,5, 867,1, 867,3, 867,5, 867,7 et 867,9 MHz. `sdr_rx_lora.py` écoute ces 8 canaux en même temps, donc on teste la configuration de vol :
 
 ```bash
-make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 SIM_TX_FREQ_HZ=869525000 -j 8 flash
+make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 -j 8 flash
 ```
 
-La bande 869,4–869,65 MHz autorise 10 % de temps d'émission ; ce test en utilise environ 1,1 %. Chaque ligne `TLMV2` ou `STATV2` affiche aussi la fréquence (`freq=…`).
+Le saut de fréquence répartit le temps d'émission : environ 0,65 % dans la sous-bande g (863–868 MHz, 5 canaux) et 0,42 % dans g1 (868,0–868,6 MHz, 3 canaux), pour une limite de 1 % chacune. Émettre toutes les trames sur un même canal de 868 MHz donnerait 1,1 %, au-dessus de la limite. Chaque ligne `TLMV2` ou `STATV2` affiche la fréquence utilisée (`freq=…`).
+
+Variante sur un seul canal, par exemple pour un diagnostic ou si le PC ne suit pas les 16 décodeurs : compile avec `SIM_TX_FREQ_HZ=869525000` (sous-bande g3, 869,4–869,65 MHz, limite 10 %) et lance le SDR avec `--freq 869525000`.
 
 ### 4. Lancer la réception, puis la carte
 
-Dans le terminal 1, le SDR (le décodeur SF9 et le décodeur SF10 tournent en parallèle) :
+Dans le terminal 1, le SDR. Le récepteur se règle au milieu du plan (867,8 MHz, entre deux canaux), capture 2 MS/s, extrait les 8 canaux et les décode chacun en SF9 et en SF10, soit 16 décodeurs en parallèle :
 
 ```bash
-cd apps/basic_mission/decoder/tools
-# NI USRP-2900 / B200 (pilotage direct par gr-uhd, gr-osmosdr inutile) : antenne sur le port RX2
+conda activate gnuradio
+cd ~/thingsat_dev/riot_modules_ce26/apps/basic_mission/decoder/tools
+# NI USRP-2900 / B200 (pilotage direct par gr-uhd) : antenne sur le port RX2
 # gain RX de 0 à 76 dB ; commence à 30 dB à 2–5 m, monte si rien n'est reçu
-python3 sdr_rx_lora.py --freq 869525000 --args "uhd,type=b200" --samp-rate 1e6 --gain 30 --out ~/sdr_rx.txt
-#   HackRF    : --args "hackrf=0" --samp-rate 2e6 --gain 20
-#   PlutoSDR  : --args "soapy=0,driver=plutosdr" --samp-rate 1e6 --gain 40
-#   ajoute --record ~/iq.cf32 pour garder l'IQ brute (à rejouer avec --file)
+python3 sdr_rx_lora.py --args "uhd,type=b200" --gain 30 --out ~/sdr_rx.txt
+#   un seul canal       : ajoute --freq 869525000
+#   quelques canaux     : --channels 868.1,868.3,868.5
+#   HackRF / PlutoSDR   : --args "hackrf=0" --gain 20  /  --args "soapy=0,driver=plutosdr" --gain 40
+#   ajoute --record ~/iq.cf32 pour garder l'IQ brute (à rejouer avec --file, --center et --samp-rate affichés au démarrage)
 ```
 
-Dans le terminal 2, la console de la carte, puis le bouton RESET pour démarrer à FCnt 0 :
+Au démarrage, le script affiche `RX 8 channel(s) 867.100,…,868.500 MHz, SF9,10, sync word 0x34, 16 decoders` puis `SDR centre 867.800 MHz, 2.00 MS/s`.
+
+**Charge processeur** : 16 décodeurs gr-lora_sdr, c'est lourd. Surveille `htop` pendant la réception. Si UHD affiche des `O` (débordements : des échantillons sont perdus) ou si un cœur reste à 100 %, réduis le nombre de décodeurs : `--sf 9` ou `--sf 10` seul, ou moins de canaux avec `--channels`.
+
+Dans le terminal 2, la console de la carte (facultatif), puis le bouton RESET pour démarrer à FCnt 0 :
 
 ```bash
 tio -b 115200 --log --log-file ~/board.txt /dev/ttyACM0
 ```
 
-Chaque trame reçue s'affiche sous la forme `SDR t=… sf=9 freq=869525000 crc=1 len=118 phy=40…`. Laisse tourner le vol simulé en entier (environ 20 minutes).
+Chaque trame reçue s'affiche sous la forme `SDR t=… sf=9 freq=868100000 crc=1 len=118 phy=40…`, avec le canal sur lequel elle a été reçue. Laisse tourner le vol simulé en entier (environ 20 minutes).
 
 ### 5. Calculer les KPI
 
@@ -202,9 +210,10 @@ Sans console, chaque trame augmente le FCnt de 1 : un FCnt manquant est une tram
 | Contenu | FRMPayload déchiffré et décodé == FRMPayload de la carte | 100 % |
 | Erreurs non détectées | trames abîmées qui passent quand même le CRC radio | 0 |
 | Taille PHY / ToA | 118 o / 636 ms (SF9), 55 o / 657 ms (SF10) | conforme au budget |
-| Duty cycle | temps d'émission / durée | < 10 % à 869,525 MHz (< 1 % de 867 à 868,6 MHz) |
+| PER par canal | pertes de chaque canal (en saut de fréquence) | aucun canal mort ni nettement moins bon |
+| Duty cycle par sous-bande | temps d'émission / durée, par sous-bande | ≤ 1 % en g (863–868) et g1 (868,0–868,6) ; ≤ 10 % en g3 (869,4–869,65) |
 
-`RESULT : PASS` (code de retour 0) signifie que tous les KPI sont atteints.
+`RESULT : PASS` (code de retour 0) signifie que tous les KPI sont atteints. Le duty cycle n'est jugé que sur un test d'au moins 5 minutes. Sans console, `ota_kpi.js` retrouve le canal d'une trame perdue à partir de son FCnt (canal = FCnt modulo 8 dans l'application de test) : il donne alors le PER par canal et le duty cycle en comptant aussi les trames perdues.
 
 ### 6. Marge de liaison (facultatif)
 

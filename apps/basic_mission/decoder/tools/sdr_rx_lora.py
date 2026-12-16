@@ -2,27 +2,36 @@
 """
 LoRa receiver for the ground test of TELEMETRY v2 / STAT v2 (GNU Radio 3.10 + gr-lora_sdr).
 
-One SDR channel, one LoRa decoder per spreading factor (SF9 for TELEMETRY v2,
-SF10 for STAT v2 by default). Every decoded frame is printed and appended to a
-file as one line:
+By default it listens to the 8 channels of the flight frequency plan at the
+same time (867.1 to 868.5 MHz : the board hops from one to the next at each
+frame). The SDR captures the whole plan (about 1.5 MHz) in one stream, each
+channel is extracted digitally and decoded by one LoRa decoder per spreading
+factor (SF9 for TELEMETRY v2, SF10 for STAT v2 by default) : 16 decoders.
+With --freq, it listens to one channel only.
 
-    SDR t=<unix time> sf=<sf> freq=<Hz> crc=<1|0|?> len=<n> phy=<hex>
+Every decoded frame is printed and appended to a file as one line:
+
+    SDR t=<unix time> sf=<sf> freq=<channel Hz> crc=<1|0|?> len=<n> phy=<hex>
 
 The PHYPayload (hex) is the LoRaWAN frame : decode it with decode_frame.js
---phy, or compare it with the board console with ota_kpi.js.
+--log, or compute the KPIs with ota_kpi.js.
 
 Examples:
-    # live, USRP (NI USRP-2900 / B200) through gr-uhd : antenna on the RX2 port
+    # live, USRP (NI USRP-2900 / B200) through gr-uhd, antenna on the RX2 port :
+    # the 8 channels of the flight plan (board built with SIM_TX_FREQ_HZ=0)
+    python3 sdr_rx_lora.py --args "uhd,type=b200" --gain 30
+    # one channel only (board built with SIM_TX_FREQ_HZ=869525000)
     python3 sdr_rx_lora.py --freq 869525000 --args "uhd,type=b200" --gain 30
     # live, HackRF / LimeSDR / bladeRF / Pluto through gr-osmosdr
-    python3 sdr_rx_lora.py --freq 869525000 --args "hackrf=0" --samp-rate 2e6 --gain 20
-    python3 sdr_rx_lora.py --freq 869525000 --args "soapy=0,driver=plutosdr" --gain 40
+    python3 sdr_rx_lora.py --args "hackrf=0" --gain 20
+    python3 sdr_rx_lora.py --args "soapy=0,driver=plutosdr" --gain 40
 
     # record the raw IQ too (to replay it later)
-    python3 sdr_rx_lora.py --freq 869525000 --args "hackrf=0" --record iq.cf32
+    python3 sdr_rx_lora.py --args "uhd,type=b200" --record iq.cf32
 
-    # offline, from a recorded IQ file (complex64, same --samp-rate / --offset)
-    python3 sdr_rx_lora.py --freq 869525000 --file iq.cf32
+    # offline, from a recorded IQ file (complex64) : same channels, --center
+    # and --samp-rate as the recording (printed when it starts)
+    python3 sdr_rx_lora.py --file iq.cf32 --center 867800000 --samp-rate 2e6
 """
 
 import argparse
@@ -44,6 +53,47 @@ except ImportError as e:
 LORA_BW = 125000
 LORA_RATE = 250000          # rate given to the LoRa decoders : 2 samples per chip
 LORAWAN_SYNC_WORD = 0x34    # public LoRaWAN network
+
+# Flight frequency plan : the 8 LoRa channels of the gateway (lgw_config_868.h :
+# fa = 867.5 MHz, fb = 868.5 MHz and the IF of each channel)
+PLAN_HZ = [867100000, 867300000, 867500000, 867700000,
+           867900000, 868100000, 868300000, 868500000]
+
+HALF_BW = LORA_BW / 2
+CENTER_GUARD = 100e3        # SDR centre at least this far from every channel centre
+USABLE_BAND = 0.8           # part of the SDR band used (anti-alias filter roll-off)
+
+
+def parse_channels(text):
+    """'plan' or a comma separated list of frequencies in Hz or MHz."""
+    if text.strip().lower() == "plan":
+        return list(PLAN_HZ)
+    out = []
+    for f in text.split(","):
+        v = float(f)
+        out.append(int(round(v * 1e6 if v < 1e5 else v)))
+    return sorted(set(out))
+
+
+def pick_center(channels, offset):
+    """SDR centre frequency : its DC spike / LO leakage must stay out of every channel."""
+    if len(channels) == 1:
+        return channels[0] - offset
+    center = (min(channels) + max(channels)) / 2.0
+    for shift in [0] + [sign * k * 50e3 for k in range(1, 20) for sign in (1, -1)]:
+        c = center + shift
+        if all(abs(ch - c) >= CENTER_GUARD for ch in channels):
+            return c
+    sys.exit("no SDR centre frequency out of the channels: give --center")
+
+
+def pick_samp_rate(channels, center):
+    """Smallest multiple of LORA_RATE (at least 1 MS/s) that holds every channel."""
+    span = max(abs(ch - center) for ch in channels) + HALF_BW
+    rate = 1e6
+    while span > USABLE_BAND * rate / 2:
+        rate += LORA_RATE
+    return rate
 
 
 class FrameLogger(gr.sync_block):
@@ -103,6 +153,10 @@ class LoraRx(gr.top_block):
         if a.samp_rate % LORA_RATE:
             sys.exit("--samp-rate must be a multiple of %d" % LORA_RATE)
         decim = int(a.samp_rate // LORA_RATE)
+        span = max(abs(ch - a.center) for ch in a.channels) + HALF_BW
+        if span > a.samp_rate / 2:
+            sys.exit("--samp-rate %.0f too low for these channels (more than %.0f needed)"
+                     % (a.samp_rate, 2 * span))
 
         if a.file:
             src = blocks.file_source(gr.sizeof_gr_complex, a.file, False)
@@ -118,8 +172,8 @@ class LoraRx(gr.top_block):
             src = uhd.usrp_source(a.args[3:].lstrip(","),
                                   uhd.stream_args(cpu_format="fc32", channels=[0]))
             src.set_samp_rate(a.samp_rate)
-            # tuned beside the channel : the SDR DC spike / LO leakage stays out of it
-            src.set_center_freq((a.freq - a.offset) / (1.0 + a.ppm * 1e-6), 0)
+            # centre out of the channels : the SDR DC spike / LO leakage stays out of them
+            src.set_center_freq(a.center / (1.0 + a.ppm * 1e-6), 0)
             src.set_gain(a.gain, 0)
             src.set_antenna(a.antenna, 0)
             head = src
@@ -133,8 +187,8 @@ class LoraRx(gr.top_block):
                 sys.exit("gr-osmosdr can not be loaded (%s): conda install -c conda-forge gnuradio-osmosdr" % e)
             src = osmosdr.source(args=a.args)
             src.set_sample_rate(a.samp_rate)
-            # tuned beside the channel : the SDR DC spike / LO leakage stays out of it
-            src.set_center_freq(a.freq - a.offset, 0)
+            # centre out of the channels : the SDR DC spike / LO leakage stays out of them
+            src.set_center_freq(a.center, 0)
             src.set_freq_corr(a.ppm, 0)
             src.set_gain_mode(False, 0)
             src.set_gain(a.gain, 0)
@@ -143,37 +197,47 @@ class LoraRx(gr.top_block):
             if a.record:
                 self.connect(src, blocks.file_sink(gr.sizeof_gr_complex, a.record, False))
 
-        # bring the LoRa channel to 0 Hz and decimate to LORA_RATE
-        taps = firdes.low_pass(1.0, a.samp_rate, 80e3, 40e3)
-        chan = filter.freq_xlating_fir_filter_ccf(decim, taps, a.offset, a.samp_rate)
-        self.connect(head, chan)
-
         # Every block is kept referenced by the top block : a Python block
         # (FrameLogger) that is garbage collected while the flowgraph runs
         # makes GNU Radio crash (segmentation fault).
         self.src = src
         self.head = head
-        self.chan = chan
+        self.chans = []
         self.decoders = []
-        for sf in a.sf:
-            rx = lora_sdr.lora_sdr_lora_rx(
-                center_freq=int(a.freq), bw=LORA_BW, cr=1, has_crc=True,
-                impl_head=False, pay_len=255, samp_rate=LORA_RATE, sf=sf,
-                sync_word=[LORAWAN_SYNC_WORD], soft_decoding=True, ldro_mode=2,
-                print_rx=[a.verbose, a.verbose])
-            logger = FrameLogger(sf, int(a.freq), out_file)
-            self.decoders.append((rx, logger))
-            self.connect(chan, rx, logger)
+
+        # each channel brought to 0 Hz and decimated to LORA_RATE, then one
+        # decoder per spreading factor
+        taps = firdes.low_pass(1.0, a.samp_rate, 80e3, 40e3)
+        for freq in a.channels:
+            chan = filter.freq_xlating_fir_filter_ccf(decim, taps, freq - a.center, a.samp_rate)
+            self.connect(head, chan)
+            self.chans.append(chan)
+            for sf in a.sf:
+                rx = lora_sdr.lora_sdr_lora_rx(
+                    center_freq=int(freq), bw=LORA_BW, cr=1, has_crc=True,
+                    impl_head=False, pay_len=255, samp_rate=LORA_RATE, sf=sf,
+                    sync_word=[LORAWAN_SYNC_WORD], soft_decoding=True, ldro_mode=2,
+                    print_rx=[a.verbose, a.verbose])
+                logger = FrameLogger(sf, int(freq), out_file)
+                self.decoders.append((rx, logger))
+                self.connect(chan, rx, logger)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--freq", type=float, default=869525000, help="LoRa channel (Hz)")
+    p.add_argument("--channels", default="plan",
+                   help="channels to listen to: 'plan' (the 8 channels of the flight plan, "
+                        "867.1 to 868.5 MHz) or a list in Hz or MHz, e.g. 868.1,868.3")
+    p.add_argument("--freq", type=float, help="listen to this channel only (Hz), e.g. 869525000")
+    p.add_argument("--center", type=float, help="SDR centre frequency (Hz), computed by default")
     p.add_argument("--sf", default="9,10", help="spreading factors to decode, e.g. 9,10")
     p.add_argument("--args", default="", help="device: uhd[,type=b200,...] (USRP, gr-uhd) or a gr-osmosdr string (hackrf=0, soapy=0,driver=plutosdr ...)")
     p.add_argument("--antenna", default="RX2", help="USRP RX port: RX2 or TX/RX")
-    p.add_argument("--samp-rate", type=float, default=1e6, help="SDR sample rate, multiple of 250 kHz")
-    p.add_argument("--offset", type=float, default=250e3, help="SDR tuned this far below the channel (Hz)")
+    p.add_argument("--samp-rate", type=float,
+                   help="SDR sample rate, multiple of 250 kHz (computed by default: "
+                        "2 MS/s for the plan, 1 MS/s for one channel)")
+    p.add_argument("--offset", type=float, default=250e3,
+                   help="one channel only: SDR tuned this far below the channel (Hz)")
     p.add_argument("--gain", type=float, default=30, help="RF gain (dB)")
     p.add_argument("--ppm", type=float, default=0, help="SDR frequency correction (ppm)")
     p.add_argument("--file", help="decode a recorded IQ file (complex64) instead of the SDR")
@@ -182,11 +246,18 @@ def main():
     p.add_argument("--verbose", action="store_true", help="also print the gr-lora_sdr header/payload messages")
     a = p.parse_args()
     a.sf = [int(s) for s in a.sf.split(",")]
+    a.channels = [int(a.freq)] if a.freq else parse_channels(a.channels)
+    if a.center is None:
+        a.center = pick_center(a.channels, a.offset)
+    if a.samp_rate is None:
+        a.samp_rate = pick_samp_rate(a.channels, a.center)
 
     with open(a.out, "a") as out_file:
         tb = LoraRx(a, out_file)
-        print("RX %.3f MHz SF%s sync word 0x%02x -> %s (Ctrl+C to stop)" % (
-            a.freq / 1e6, ",".join(map(str, a.sf)), LORAWAN_SYNC_WORD, a.out), flush=True)
+        print("RX %d channel(s) %s MHz, SF%s, sync word 0x%02x, %d decoders -> %s (Ctrl+C to stop)" % (
+            len(a.channels), ",".join("%.3f" % (f / 1e6) for f in a.channels),
+            ",".join(map(str, a.sf)), LORAWAN_SYNC_WORD, len(a.channels) * len(a.sf), a.out), flush=True)
+        print("SDR centre %.3f MHz, %.2f MS/s" % (a.center / 1e6, a.samp_rate / 1e6), flush=True)
         tb.start()
         try:
             tb.wait()
