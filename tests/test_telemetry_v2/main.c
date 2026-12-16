@@ -17,8 +17,11 @@
  *   - flight plan : flight_plan_update() with the simulated samples
  *
  * Simulated flight (time accelerated SIM_SPEEDUP times):
- *   ground (10 min) -> ascent at 5 m/s -> burst at 36 km -> descent at 10 m/s
- *   -> landed
+ *   ground (10 min) -> ascent at 5 m/s -> burst at SIM_BURST_ALT_M (36 km)
+ *   -> descent at 10 m/s -> landed
+ * SIM_DEMO=1 (Makefile) : the whole flight plan in about 3 minutes, passivation
+ * at about 1 min 30 s, one frame every 15 s.
+ * A TELEMETRY v2 is sent at once after the passivation (SIM_TX_ON_PASSIVATION).
  *
  * The frames are built by the mission code (telemetry.c, data_hub.c,
  * common_payload.c), encrypted (lorawan_prepare_up_dataframe) and sent by the
@@ -70,12 +73,30 @@
 #define SIM_SENSOR_FAULTS		(0)
 #endif
 
-/* Simulated flight profile */
-#define SIM_STEP_REAL_MS		(1000U)		/* one simulation step per real second */
+/* 1 : a TELEMETRY v2 (flight-plan status) is sent at once after the passivation */
+#ifndef SIM_TX_ON_PASSIVATION
+#define SIM_TX_ON_PASSIVATION	(1)
+#endif
+
+/* No frame after this time (s, 0 = no limit) : end of the demo */
+#ifndef SIM_TX_DURATION_S
+#define SIM_TX_DURATION_S		(0U)
+#endif
+
+/*
+ * Simulated flight profile. One simulation step is SIM_STEP_SIM_S seconds of
+ * flight (the sampling period of the flight plan), run every
+ * SIM_STEP_SIM_S / SIM_SPEEDUP real seconds.
+ */
+#define SIM_STEP_SIM_S			(10U)
+#define SIM_STEP_REAL_MS		((SIM_STEP_SIM_S * 1000U) / SIM_SPEEDUP)
+_Static_assert(SIM_STEP_REAL_MS >= 50U, "SIM_SPEEDUP too high (200 at most)");
 #define SIM_GROUND_DURATION_S	(600.0f)	/* on the ground before take-off */
 #define SIM_GROUND_ALT_M		(215.0f)
 #define SIM_ASCENT_RATE_M_S		(5.0f)
-#define SIM_BURST_ALT_M			(36000.0f)	/* above the launch site */
+#ifndef SIM_BURST_ALT_M
+#define SIM_BURST_ALT_M			(36000)		/* above the launch site (m) */
+#endif
 #define SIM_DESCENT_RATE_M_S	(10.0f)
 #define SIM_GROUND_PRESSURE_HPA	(1000.0f)
 #define SIM_SCALE_HEIGHT_M		(7000.0f)
@@ -90,6 +111,8 @@
 
 static uint32_t _fcnt = 0;
 static uint32_t _counter = 0;
+static uint32_t _start_s = 0;					/* start of the simulation (s) */
+static volatile bool _event_frame = false;		/* frame requested by a flight event */
 static uint8_t _fpayload[256];
 static uint8_t _phypayload[256];
 
@@ -271,9 +294,17 @@ static void _simulate_step(uint32_t sim_ms)
 	};
 	const flight_event_t event = flight_plan_update(&sample, sim_ms);
 
+#if SIM_TX_ON_PASSIVATION == 1
+	if (event == FLIGHT_EVENT_PASSIVATION_REQUIRED) {
+		/* the ground learns it at once : TELEMETRY v2 without waiting */
+		_event_frame = true;
+		lgw_request_period_cb();
+	}
+#endif
+
 	flight_plan_snapshot_t snapshot;
 	flight_plan_get_snapshot(&snapshot);
-	if (event != FLIGHT_EVENT_NONE || (sim_ms / 1000U) % 600U < SIM_SPEEDUP) {
+	if (event != FLIGHT_EVENT_NONE || (sim_ms / 1000U) % 600U < SIM_STEP_SIM_S) {
 		printf("SIM t=%5lus alt=%7.0fm vz=%+5.1fm/s p=%7.2fhPa T=%+6.1fC phase=%s%s%s\n",
 				(unsigned long)(sim_ms / 1000U), (double)h, (double)vz,
 				(double)pressure_hpa, (double)temperature_c,
@@ -325,7 +356,24 @@ static void _period_cb(struct lgw_pkt_tx_s *pkt)
 		return;
 	}
 
-	const bool stat = (_counter % 3U) == 2U;
+	if (SIM_TX_DURATION_S != 0 &&
+	    ztimer_now(ZTIMER_SEC) - _start_s > SIM_TX_DURATION_S) {
+		static bool said = false;
+		if (!said) {
+			puts("INFO: end of the demo : no more frames (RESET to start again)");
+			said = true;
+		}
+		return;
+	}
+
+	/* a frame requested by a flight event is a TELEMETRY v2 : it carries the
+	 * flight-plan status (phase, passivation) */
+	const bool event_frame = _event_frame;
+	_event_frame = false;
+	if (event_frame) {
+		puts("INFO: TELEMETRY v2 sent at once after the passivation");
+	}
+	const bool stat = !event_frame && (_counter % 3U) == 2U;
 	const uint8_t fport = stat ? FPORT_STAT_V2_PAYLOAD : FPORT_TELEMETRY_V2_PAYLOAD;
 	const uint8_t sf = stat ? MISSION_STAT_SF : MISSION_TELEMETRY_SF;
 	uint8_t fsize;
@@ -376,9 +424,10 @@ static void _period_cb(struct lgw_pkt_tx_s *pkt)
 int main(void)
 {
 	puts("\n=== TEST TELEMETRY v2 / STAT v2 : simulated data of every source ===");
-	printf("SIM_SPEEDUP=%u TELEMETRY_SF=%u STAT_SF=%u period=%us\n",
-			(unsigned)SIM_SPEEDUP, (unsigned)MISSION_TELEMETRY_SF,
-			(unsigned)MISSION_STAT_SF, (unsigned)PERIODIC_CALLBACK_IN_SEC);
+	printf("SIM_SPEEDUP=%u (step %u ms) burst=%u m TELEMETRY_SF=%u STAT_SF=%u period=%us\n",
+			(unsigned)SIM_SPEEDUP, (unsigned)SIM_STEP_REAL_MS, (unsigned)SIM_BURST_ALT_M,
+			(unsigned)MISSION_TELEMETRY_SF, (unsigned)MISSION_STAT_SF,
+			(unsigned)PERIODIC_CALLBACK_IN_SEC);
 
 	flight_plan_init(0);
 
@@ -390,15 +439,23 @@ int main(void)
 		puts("ERROR: no endpoint : add the SX130x EUI to the endpoints include file");
 	}
 
+	_start_s = ztimer_now(ZTIMER_SEC);
 	pkt_period_cb = _period_cb;
 	lgw_cmd(2, (char *[]) { "lgw", "listen" });
 
 	puts("INFO: simulation started");
 	uint32_t step = 0;
+	uint32_t next_ms = ztimer_now(ZTIMER_MSEC);
 	while (1) {
-		_simulate_step(step * 1000U * SIM_SPEEDUP);
+		_simulate_step(step * SIM_STEP_SIM_S * 1000U);
 		step++;
-		ztimer_sleep(ZTIMER_MSEC, SIM_STEP_REAL_MS);
+		/* steps on a fixed schedule : the processing time does not slow the
+		 * simulated flight (passivation on time in the demo) */
+		next_ms += SIM_STEP_REAL_MS;
+		const uint32_t now_ms = ztimer_now(ZTIMER_MSEC);
+		if ((int32_t)(next_ms - now_ms) > 0) {
+			ztimer_sleep(ZTIMER_MSEC, next_ms - now_ms);
+		}
 	}
 
 	return 0;

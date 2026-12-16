@@ -38,10 +38,35 @@ USEMODULE += printf_float
 # -----------------------------
 # Simulation
 # -----------------------------
+# Accelerated demo (SIM_DEMO=1) : the whole flight plan in about 3 minutes.
+# Time x51 : take-off at 0:12, passivation at 1:30 (1 h of flight and 20 km
+# above the ground), burst at 27 km at 1:58, landing at 2:49. One frame every
+# 15 s, and no frame after 3 min 15 s (duty cycle : see the README).
+ifeq ($(SIM_DEMO),1)
+SIM_SPEEDUP ?= 51
+SIM_BURST_ALT_M ?= 27000
+PERIODIC_CALLBACK_IN_SEC ?= 15
+SIM_TX_DURATION_S ?= 195
+endif
+
 # Simulated time runs SIM_SPEEDUP times faster than real time
-# (a 3 h flight lasts about 19 minutes with SIM_SPEEDUP=10)
+# (a 3 h flight lasts about 19 minutes with SIM_SPEEDUP=10). One simulation step
+# is 10 s of flight (sampling period of the flight plan) : SIM_SPEEDUP <= 200.
 SIM_SPEEDUP ?= 10
 CFLAGS += -DSIM_SPEEDUP=$(SIM_SPEEDUP)
+
+# Burst altitude above the launch site (m)
+SIM_BURST_ALT_M ?= 36000
+CFLAGS += -DSIM_BURST_ALT_M=$(SIM_BURST_ALT_M)
+
+# 1 : a TELEMETRY v2 is sent at once after the passivation (flight-plan
+# status), without waiting for the next period
+SIM_TX_ON_PASSIVATION ?= 1
+CFLAGS += -DSIM_TX_ON_PASSIVATION=$(SIM_TX_ON_PASSIVATION)
+
+# No frame after this time (s, 0 = no limit)
+SIM_TX_DURATION_S ?= 0
+CFLAGS += -DSIM_TX_DURATION_S=$(SIM_TX_DURATION_S)U
 
 # Spreading factors of the flight (data link / robust link)
 MISSION_TELEMETRY_SF ?= 9

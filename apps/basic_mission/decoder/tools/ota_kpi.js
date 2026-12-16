@@ -178,8 +178,9 @@ function rxOnly(rx, nwkskey, appskey, decodeUp, verbose) {
 	}
 
 	// type of a lost frame : from the FCnt pattern, when every received frame follows it
-	// (tests/test_telemetry_v2 : STAT v2 when FCnt % 3 == 2, TELEMETRY v2 otherwise)
-	const patternOk = ours.every((f) => (f.p.fport === 8) === (f.p.fcnt % 3 === 2));
+	// (tests/test_telemetry_v2 : STAT v2 when FCnt % 3 == 2, TELEMETRY v2 otherwise ;
+	// the TELEMETRY v2 sent at once after the passivation may take a STAT v2 slot)
+	const patternOk = ours.every((f) => (f.p.fcnt % 3 === 2 ? (f.p.fport === 8 || f.p.fport === 7) : f.p.fport === 7));
 	const lostType = (fcnt) => (patternOk ? (fcnt % 3 === 2 ? 8 : 7) : null);
 
 	const perType = new Map();

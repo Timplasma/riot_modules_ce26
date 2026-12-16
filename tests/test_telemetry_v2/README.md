@@ -245,3 +245,31 @@ node decode_frame.js --log ~/sdr_mission.txt $K
 Le PER global (trous de FCnt) est valable. Le PER par type et par canal ne l'est pas, car la liste de la mission ne suit pas le motif de l'application de test : `ota_kpi.js` l'indique.
 
 **Test de panne réelle** : pendant la réception, débranche un capteur, par exemple le MCP9808. Les TELEMETRY v2 suivantes doivent montrer `MCP error`, avec un âge qui augmente, alors que les autres capteurs restent `ok`. Rebranche-le : il est réinitialisé dans les 6 mesures suivantes et repasse à `ok`.
+
+### 8. Démo accélérée (3 minutes)
+
+Tout le plan de vol en 3 minutes, temps accéléré ×51, avec une trame toutes les 15 s :
+
+| Temps réel | Événement |
+|---|---|
+| 0:00 → 0:11 | au sol : contrôle des capteurs, puis attente du décollage |
+| 0:11 | décollage (`TAKEOFF`) |
+| 1:30 | **passivation** (1 h de vol et 20 km au-dessus du sol) : une TELEMETRY v2 part aussitôt, sans attendre la période |
+| 1:57 | éclatement à 27 km |
+| 2:49 | atterrissage (`LANDED`) |
+| 3:15 | fin de la démo : la carte n'émet plus (RESET pour recommencer) |
+
+```bash
+cd ~/thingsat_dev/riot_modules_ce26/tests/test_telemetry_v2
+make clean && make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 SIM_DEMO=1 -j 8 flash
+```
+
+Lance le SDR (8 canaux) **avant** d'appuyer sur RESET, puis, à la fin :
+```bash
+node decode_frame.js --log ~/demo_sdr.txt $K      # phase de vol de chaque trame
+node ota_kpi.js --sdr ~/demo_sdr.txt $K --verbose
+```
+
+- La trame envoyée à la passivation est une TELEMETRY v2 : c'est elle qui porte l'état du plan de vol (phase `DESCENT`, passivation demandée). Sur la console de la carte : `INFO: TELEMETRY v2 sent at once after the passivation`.
+- **Temps d'émission** : environ 13 trames et 8,4 s d'émission par démo, réparties sur les 8 canaux. La limite de 1 % s'applique sur une heure glissante, soit 36 s par sous-bande. Cela permet environ 6 démos par heure. C'est pour cela que la carte cesse d'émettre après 3 min 15 s : à une trame toutes les 15 s en continu, on dépasserait la limite (environ 4 % du temps).
+- Réglages : `SIM_SPEEDUP`, `SIM_BURST_ALT_M`, `PERIODIC_CALLBACK_IN_SEC` et `SIM_TX_DURATION_S` peuvent être changés sur la ligne `make`. `SIM_TX_ON_PASSIVATION=0` supprime la trame immédiate.
