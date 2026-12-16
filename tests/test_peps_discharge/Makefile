@@ -1,4 +1,4 @@
-APPLICATION = test_peps_link
+APPLICATION = test_peps_discharge
 BOARD ?= nucleo-l432kc-protoseed
 RIOTBASE ?= $(HOME)/github/RIOT-OS/RIOT
 
@@ -6,11 +6,9 @@ EXTERNAL_BOARD_DIRS += $(CURDIR)/../../boards
 EXTERNAL_MODULE_DIRS += $(CURDIR)/../../modules
 
 FEATURES_REQUIRED += periph_uart
+FEATURES_REQUIRED += periph_gpio
 USEMODULE += ztimer
 USEMODULE += ztimer_msec
-USEMODULE += ringbuffer
-
-CFLAGS += -I$(CURDIR)/../../apps/basic_mission
-SRC += $(CURDIR)/../../apps/basic_mission/peps_link.c
+USEMODULE += tsrb
 
 include $(RIOTBASE)/Makefile.include

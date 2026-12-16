@@ -1,4 +1,4 @@
-APPLICATION = test_peps_passivate
+APPLICATION = test_peps_solar
 BOARD ?= nucleo-l432kc-protoseed
 RIOTBASE ?= $(HOME)/github/RIOT-OS/RIOT
 
