@@ -146,6 +146,42 @@ class FrameLogger(gr.sync_block):
         return len(data)
 
 
+class RealtimeProbe(gr.sync_block):
+    """Counts the samples of one channel : share of real time the flowgraph keeps up with.
+
+    When the PC is too slow for the decoders, the SDR drops samples (UHD prints
+    'O') and the frames are cut : nothing is decoded. This probe says it.
+    """
+
+    def __init__(self, rate, period=10.0):
+        gr.sync_block.__init__(self, name="realtime_probe", in_sig=[np.complex64], out_sig=None)
+        self.rate = rate
+        self.period = period
+        self.count = 0
+        self.t0 = None
+        self.reported = False
+
+    def work(self, input_items, output_items):
+        n = len(input_items[0])
+        now = time.time()
+        if self.t0 is None:
+            self.t0 = now       # the window starts after this first chunk
+            return n
+        self.count += n
+        dt = now - self.t0
+        if dt >= self.period:
+            ratio = self.count / (dt * self.rate)
+            if ratio < 0.95:
+                print("SDR WARNING: only %.0f %% of real time processed : samples are lost and "
+                      "frames cut. Use fewer decoders (--sf 9, --channels ...)" % (100 * ratio), flush=True)
+            elif not self.reported:
+                print("SDR keeps up with real time (%.0f %%)" % (100 * ratio), flush=True)
+            self.reported = True
+            self.count = 0
+            self.t0 = now
+        return n
+
+
 class LoraRx(gr.top_block):
     def __init__(self, a, out_file):
         gr.top_block.__init__(self, "Thingsat LoRa RX")
@@ -221,6 +257,10 @@ class LoraRx(gr.top_block):
                 logger = FrameLogger(sf, int(freq), out_file)
                 self.decoders.append((rx, logger))
                 self.connect(chan, rx, logger)
+
+        # real-time check on the first channel (every channel runs at the same rate)
+        self.probe = RealtimeProbe(LORA_RATE)
+        self.connect(self.chans[0], self.probe)
 
 
 def main():
