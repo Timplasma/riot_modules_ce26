@@ -32,6 +32,13 @@ uint32_t lgw_get_freq_hz(const uint8_t channel);
 
 extern void (*pkt_rx_cb)(const struct lgw_pkt_rx_s*, struct lgw_pkt_tx_s*);
 extern void (*pkt_period_cb)(struct lgw_pkt_tx_s*);
+
+/**
+ * @brief Ask the listening loop to call pkt_period_cb at once, instead of
+ *        waiting for the end of the period (e.g. to report a flight event).
+ *        The period restarts from this call. Can be called from any thread.
+ */
+void lgw_request_period_cb(void);
 #endif
 
 

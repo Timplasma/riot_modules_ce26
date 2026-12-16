@@ -81,6 +81,13 @@ lgw_sx130x_endpoint_t* lgw_sx130x_endpoint = &lgw_sx130x_default_endpoint;
 #endif
 void (*pkt_rx_cb)(const struct lgw_pkt_rx_s*, struct lgw_pkt_tx_s*) = NULL;
 void (*pkt_period_cb)(struct lgw_pkt_tx_s*) = NULL;
+
+// set by lgw_request_period_cb() : pkt_period_cb is called at once
+static volatile bool _period_cb_requested = false;
+
+void lgw_request_period_cb(void) {
+	_period_cb_requested = true;
+}
 #endif
 
 // Frequency plan : computed from concentrator channel
@@ -1333,9 +1340,18 @@ static int lgw_rx_cmd(int argc, char **argv) {
 
 #if INVOKE_CALLBACKS == 1
 		if(pkt_period_cb != NULL) {
-			// call periodically the period callback
+			// call periodically the period callback, or at once when it is
+			// requested (lgw_request_period_cb) and no frame is being emitted
 			ztimer_now_t now = ztimer_now(ZTIMER_SEC);
-			if(now > last_periodic_call + PERIODIC_CALLBACK_IN_SEC){
+			bool requested = false;
+			if (_period_cb_requested) {
+				uint8_t tx_status = TX_FREE;
+				(void) lgw_status(0, TX_STATUS, &tx_status);
+				requested = (tx_status != TX_EMITTING);
+			}
+			// ">=" : one call every PERIODIC_CALLBACK_IN_SEC seconds (">" gave one more second)
+			if(requested || now >= last_periodic_call + PERIODIC_CALLBACK_IN_SEC){
+				_period_cb_requested = false;
 				last_periodic_call = now;
 
 				// clean lgw_pkt_tx_s
