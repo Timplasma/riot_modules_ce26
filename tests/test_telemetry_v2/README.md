@@ -273,3 +273,126 @@ node ota_kpi.js --sdr ~/demo_sdr.txt $K --verbose
 - La trame envoyée à la passivation est une TELEMETRY v2 : c'est elle qui porte l'état du plan de vol (phase `DESCENT`, passivation demandée). Sur la console de la carte : `INFO: TELEMETRY v2 sent at once after the passivation`.
 - **Temps d'émission** : environ 13 trames et 8,4 s d'émission par démo, réparties sur les 8 canaux. La limite de 1 % s'applique sur une heure glissante, soit 36 s par sous-bande. Cela permet environ 6 démos par heure. C'est pour cela que la carte cesse d'émettre après 3 min 15 s : à une trame toutes les 15 s en continu, on dépasserait la limite (environ 4 % du temps).
 - Réglages : `SIM_SPEEDUP`, `SIM_BURST_ALT_M`, `PERIODIC_CALLBACK_IN_SEC` et `SIM_TX_DURATION_S` peuvent être changés sur la ligne `make`. `SIM_TX_ON_PASSIVATION=0` supprime la trame immédiate.
+
+## Guide pas à pas : démo de 3 minutes
+
+Ce guide sert le jour de la démo : les commandes, les actions à faire et la façon de lire ce qui s'affiche. Le principe est décrit au § 8 ci-dessus.
+
+**En une phrase** : la carte rejoue tout un vol (sol, montée, passivation, éclatement, descente, atterrissage) en 3 minutes. Elle émet une trame LoRaWAN chiffrée toutes les 15 s, en changeant de canal à chaque trame. Le SDR écoute les 8 canaux, et la station sol déchiffre et décode chaque trame.
+
+### A. Matériel
+
+- Carte Nucleo + WM1302, **antenne vissée** : jamais d'émission sans antenne.
+- USRP-2900, antenne sur le port **RX2**, branché de préférence sur un port USB 3.
+- PC Ubuntu avec l'environnement conda `gnuradio` et Node.
+- La carte branchée en USB sur ce PC, posée à 2–5 m du USRP.
+
+### B. La veille (ou au moins 1 h avant)
+
+1. Mettre à jour le code et flasher le firmware de démo :
+   ```bash
+   cd ~/thingsat_dev/riot_modules_ce26 && git pull
+   cd tests/test_telemetry_v2
+   make clean && make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 SIM_DEMO=1 -j 8 flash
+   ```
+   Le `make clean` est indispensable quand on change d'options : sans lui, une partie du firmware garde les anciens réglages. Le firmware reste ensuite dans la carte : le jour J, un RESET suffit, sans recompiler.
+2. Faire une **répétition complète** (étapes C à E). Elle valide toute la chaîne et le réglage du gain.
+
+### C. Mise en place (5 minutes avant)
+
+Ouvrir trois terminaux sur le PC Ubuntu.
+
+**Terminal 1 : réception SDR**
+```bash
+conda activate gnuradio
+cd ~/thingsat_dev/riot_modules_ce26/apps/basic_mission/decoder/tools
+rm -f ~/demo_sdr.txt
+python3 sdr_rx_lora.py --args "uhd,type=b200" --gain 30 --out ~/demo_sdr.txt
+```
+Attendre ces deux lignes :
+- `RX 8 channel(s) 867.100,…,868.500 MHz, SF9,10, sync word 0x34, 16 decoders` : les 8 canaux sont écoutés, en SF9 et en SF10.
+- `SDR keeps up with real time (100 %)`, au bout de 10 s : le PC suit. Si `SDR WARNING: only xx % …` apparaît, voir G.
+
+**Terminal 2 : console de la carte**
+```bash
+rm -f ~/demo_board.txt
+tio -b 115200 --log --log-file ~/demo_board.txt /dev/ttyACM0
+```
+
+**Terminal 3 : décodage en direct**
+```bash
+cd ~/thingsat_dev/riot_modules_ce26/apps/basic_mission/decoder/tools
+K="--nwkskey BABECAFE12345678BABECAFE12345678 --appskey CAFEBABE12345678CAFEBABE12345678"
+watch -n 5 "node decode_frame.js --log ~/demo_sdr.txt $K | tail -n 10"
+```
+Toutes les 5 s, ce terminal affiche la dernière trame reçue, déchiffrée et décodée.
+
+### D. Lancement : appuyer sur RESET
+
+Les terminaux 1 et 2 doivent déjà tourner. Appuyer sur le bouton RESET de la Nucleo : la démo commence.
+
+Dans le terminal 2, au démarrage :
+- `SIM_SPEEDUP=51 (step 196 ms) burst=27000 m TELEMETRY_SF=9 STAT_SF=10 period=15s` : c'est bien le firmware de démo. Si la ligne affiche `SIM_SPEEDUP=10` ou `period=60s`, la carte n'a pas été compilée avec `SIM_DEMO=1` (voir B).
+- `INFO: Gateway is started`, puis `INFO: endpoint with devaddr=… defined for SX130x EUI (…)` : la passerelle est prête et la carte a son identité LoRaWAN (DevAddr).
+- `INFO: simulation started`.
+
+Déroulé :
+
+| Temps | Carte (terminal 2) | Réception (terminaux 1 et 3) | À montrer |
+|---|---|---|---|
+| 0:00 → 0:11 | lignes `SIM … phase=THINGSAT_CONFIG`, événements `SENSOR_CHECK_STARTED`, `SENSORS_READY`, `PEPS_SKIPPED` | pas encore de trame | au sol, le plan de vol contrôle les capteurs avant d'autoriser le vol |
+| 0:11 | `event=TAKEOFF`, `phase=ASCENT` | | décollage détecté : +50 m à plus de 2 m/s |
+| 0:15 | `TLMV2 … fcnt=0 … freq=868100000` | terminal 1 : `SDR … sf=9 freq=868100000 crc=1 len=118 …` ; terminal 3 : `FCnt=0 … (MIC OK)` et `FLIGHT phase=ASCENT event=TAKEOFF` | la trame émise est reçue et déchiffrée ; `MIC OK` prouve qu'elle vient de notre carte et n'a pas été modifiée |
+| 0:15 → 1:30 | une trame toutes les 15 s ; `freq=` change à chaque trame | l'altitude monte d'une trame à l'autre | saut de fréquence sur 8 canaux, comme en vol ; deux TELEMETRY v2 (SF9, 118 o), puis une STAT v2 (SF10, 55 o, position GNSS) |
+| 1:30 | `event=PASSIVATION_REQUIRED`, `phase=DESCENT`, puis `INFO: TELEMETRY v2 sent at once after the passivation` | une trame arrive moins d'une seconde après la précédente ; terminal 3 : `FLIGHT phase=DESCENT event=PASSIVATION_REQUIRED` | après 1 h de vol simulé au-dessus de 20 km, la passivation est demandée et le sol est prévenu aussitôt |
+| 1:57 | `alt=` atteint son maximum (27 km), puis `vz=` devient négatif | | éclatement du ballon, début de la descente |
+| 2:49 | `event=LANDED`, `phase=LANDING` | trame de 3:00 : `FLIGHT phase=LANDING event=LANDED` | atterrissage détecté : pression > 900 hPa et nacelle immobile |
+| 3:15 | dernière trame (FCnt 13), puis `INFO: end of the demo : no more frames (RESET to start again)` | | la carte cesse d'émettre pour respecter la limite de 1 % de temps d'émission |
+
+`event=` indique le **dernier** événement du plan de vol : il reste affiché sur les trames suivantes jusqu'au prochain événement.
+
+### E. Après la démo : bilan
+
+Arrêter la réception (Ctrl+C dans le terminal 1), la console (Ctrl+T puis Q dans le terminal 2) et `watch` (Ctrl+C dans le terminal 3). Puis, dans le terminal 3 :
+
+```bash
+node decode_frame.js --log ~/demo_sdr.txt $K | grep -E "^#|FLIGHT"     # une ligne par trame, avec la phase de vol
+node ota_kpi.js --board ~/demo_board.txt --sdr ~/demo_sdr.txt $K --verbose
+```
+
+Lecture de `ota_kpi.js` :
+
+| Ligne | Signification |
+|---|---|
+| `Board : 14 frame(s) sent …` | la carte a émis 14 trames (FCnt 0 à 13) |
+| `SDR : … bit-exact, … ours but corrupted …` | trames reçues ; `bit-exact` : identiques au bit près à celles émises |
+| `LOST … fcnt=… freq=…` | trame émise, mais pas reçue |
+| `CORRUPTED … crc=0 …` | trame reçue abîmée : le CRC radio l'a rejetée et elle compte comme perdue. La protection fonctionne : aucune donnée fausse n'est acceptée |
+| `RESULT : PASS` ou `FAIL` | tous les objectifs atteints, ou au moins un manqué |
+
+**La démo est réussie si** :
+- les 14 trames sont émises (terminal 2) ;
+- la trame de passivation (FCnt 6) est reçue, avec `PASSIVATION_REQUIRED` ;
+- les phases `ASCENT`, `DESCENT` et `LANDING` sont vues au sol ;
+- toutes nos trames reçues ont `MIC OK`, et aucune trame abîmée n'est acceptée.
+
+Sur 14 trames, une seule perte représente 7 % et donne `FAIL`, car l'objectif est de 1 % de pertes au plus. Ce n'est pas un échec de la démo : le taux de pertes se mesure sur le test complet de 19 minutes (§ 4 et 5). Lors de la démo d'essai du 16/12, 12 trames sur 14 ont été reçues : les 2 perdues étaient des STAT v2 abîmées, rejetées par le CRC. Si des trames se perdent pendant la répétition, baisser le gain à 20 ou éloigner la carte.
+
+### F. Recommencer
+
+- Attendre **au moins 10 minutes** entre deux démos : la limite de 1 % de temps d'émission se compte sur une heure, ce qui permet 6 démos par heure au plus.
+- Supprimer les anciens fichiers (`rm -f ~/demo_sdr.txt ~/demo_board.txt`), car `sdr_rx_lora.py` ajoute les trames à la fin d'un fichier existant.
+- Relancer les terminaux 1, 2 et 3, puis appuyer sur RESET.
+
+### G. Dépannage rapide
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| Terminal 2 : `SIM_SPEEDUP=10` ou `period=60s` | firmware de test normal, pas celui de la démo | `make clean`, puis recompiler avec `SIM_DEMO=1` (B) |
+| Terminal 2 : `ERROR: no endpoint …` | l'EUI de cette carte n'est pas dans `endpoints_dev.inc` | utiliser la carte habituelle |
+| `Permission denied` ou `device busy` sur `/dev/ttyACM0` | droits manquants, ou un autre `tio` déjà ouvert | `sudo usermod -aG dialout $USER` puis se reconnecter ; fermer l'autre `tio` |
+| Des lignes `TLMV2` s'affichent, mais aucune ligne `SDR` | antenne, gain ou firmware | antenne du USRP sur RX2 ; `freq=` des lignes `TLMV2` entre 867,1 et 868,5 MHz ; essayer `--gain 40` |
+| Nos trames arrivent avec `crc=0` ou `MIC KO` | signal trop fort (saturation) ou brouillage | `--gain 20`, ou carte à 3–5 m |
+| Terminal 3 : `MIC KO : other device or corrupted` avec une autre DevAddr | un autre appareil LoRaWAN à proximité | sans effet : ce n'est pas notre carte (notre DevAddr est affichée au démarrage dans le terminal 2) |
+| `SDR WARNING: only xx % of real time processed`, ou beaucoup de `O` | le PC ne suit pas les 16 décodeurs | fermer les autres programmes, USRP sur USB 3 ; en dernier recours `--sf 9` (les STAT v2, en SF10, ne sont alors plus reçues) |
+| Plus aucune trame après 3:15 | fin normale de la démo | RESET pour recommencer (F) |
