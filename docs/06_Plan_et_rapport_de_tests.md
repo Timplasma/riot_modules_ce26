@@ -35,8 +35,9 @@ Calculés par `apps/basic_mission/decoder/tools/ota_kpi.js`, à partir de la con
 | T9 | Compilation des 4 configurations de vol | `PROD` 0 ou 1 × `GPS_I2C_ENABLE` 0 ou 1, dans `apps/basic_mission` | compilation sans erreur ; RAM suffisante |
 | T10 | Marge de liaison | câble et atténuateurs, par paliers de 5 dB (README, § 6) | marge connue en SF9 et en SF10, comparée aux 122 dB de pertes à 35 km |
 | T11 | Chaîne complète par le serveur réseau | passerelle LoRaWAN, ChirpStack ou TTN, `decoder.js` | trames décodées dans l'application ; aucune trame rejetée après un redémarrage de la carte |
-| T12 | PEPS réel sur l'UART 1 | `PEPS_TELEMETRY_POLL_ENABLE=1`, protocole validé | PEPS `ok` dans le bloc capteurs ; passivation exécutée et confirmée |
+| T12 | PEPS réel sur l'UART 1, passivation en vol | firmware de mission avec `PEPS_TELEMETRY_POLL_ENABLE=1`, une fois la passivation branchée sur le plan de vol ([07_Reste_a_faire_Tim_Theo.md](07_Reste_a_faire_Tim_Theo.md), § 3). Les commandes seules sont déjà validées par les tests de Théo (`tests/test_peps_*`) | PEPS `ok` dans le bloc capteurs ; sur `PASSIVATION_REQUIRED`, `STATE PASSIVATED` pour les 3 cibles et `passivation_executed` à vrai dans TELEMETRY v2 |
 | T13 | Plan de vol sur PC | `tests/flight_plan`, `make test` | tous les scénarios réussis |
+| T14 | Balise APRS AX.25 de production (mot de synchronisation TinyGS) | firmware de mission avec `PROD=1` et une carte présente dans le fichier d'identité ; SDR : `sdr_rx_lora.py --freq 869525000 --sf 11 --sync-word 0x12` | balise reçue avec le mot 0x12 toutes les 6 minutes ; si possible, confirmée par une station TinyGS ou un module LoRa réglé sur 0x12 |
 
 ## 3. Rapport de tests
 
@@ -48,7 +49,7 @@ Calculés par `apps/basic_mission/decoder/tools/ota_kpi.js`, à partir de la con
 | 2026-12-16 | T1 | journaux simulés avec saut de fréquence | Pertes attribuées au bon canal, temps d'émission par sous-bande : 0,65 % (g) et 0,42 % (g1) | réussi |
 | 2026-12-16 | T4 | 8 canaux, centre 867,8 MHz, 2 MS/s, 16 décodeurs | Réception validée sur les 8 canaux. Le premier essai sans réception venait d'un firmware compilé avec une mauvaise commande. | réussi (KPI détaillés à reporter) |
 | 2026-12-16 | T5 | `SIM_DEMO=1`, 8 canaux, gain 30 dB | 14 trames. TELEMETRY v2 : 10 sur 10 (PER 0 %). **STAT v2 : 2 sur 4** (FCnt 8 sur 868,1 MHz et FCnt 11 sur 867,1 MHz rejetées par le CRC, MIC faux). Aucune trame corrompue acceptée. Passivation à 1:30,7, trame immédiate 0,74 s après la précédente (phase `DESCENT`, `PASSIVATION_REQUIRED`) ; atterrissage (`LANDED`) entre 2:30 et 3:00 ; plus d'émission après 3:15. 1 débordement du USRP en 6 min. | déroulé et intégrité réussis ; **PER STAT v2 non atteint** (enquête ci-dessous) |
-| — | T6 à T13 | — | — | à faire |
+| — | T6 à T14 | — | — | à faire |
 
 ### Enquête en cours : STAT v2 perdues pendant T5
 

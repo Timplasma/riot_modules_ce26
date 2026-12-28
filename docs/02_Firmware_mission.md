@@ -71,12 +71,12 @@ La carte ThingSAT (Nucleo-L432KC + concentrateur LoRa WM1302) :
 
 | | Développement (`PROD=0`) | Production (`PROD=1`) |
 |---|---|---|
-| Clés | `endpoints_dev.inc` (publiques, pour les tests) | `endpoints_prod.inc`, ou un fichier hors du dépôt (recommandé) |
+| Clés (publiques, décision du 28/12) | `endpoints_dev.inc` | `endpoints_prod.inc` par défaut, ou `ENDPOINTS_INC=…` : le fichier doit contenir l'EUI du WM1302 ([05_Gestion_cles.md](05_Gestion_cles.md)) |
 | Période | 30 s | 60 s |
 | Puissance | 12 dBm | 16 dBm |
 | SF | tout en SF7 | TELEMETRY v2 en SF9, STAT v2 et les autres en SF10 |
 | Trames | TELEMETRY v2, APRS LoRaWAN, TELEMETRY v2, APRS AX.25, TELEMETRY v2, EWSS, TELEMETRY v2, STAT v2 | TELEMETRY v2, APRS LoRaWAN, APRS AX.25, TELEMETRY v2, EWSS, STAT v2 |
-| APRS AX.25 | 868,3 MHz, 250 kHz, SF7, 14 dBm | 869,525 MHz, 125 kHz, SF11, CR 4/8, 27 dBm (réglages TinyGS) |
+| APRS AX.25 | 868,3 MHz, 250 kHz, SF7, 14 dBm | 869,525 MHz, 125 kHz, SF11, CR 4/8, 27 dBm, mot de synchronisation 0x12 (réglages TinyGS) |
 
 En développement, la liste de 8 trames et le plan de 8 canaux ont la même longueur : chaque type de trame part donc toujours sur le même canal. En production (liste de 6), les types tournent sur tous les canaux.
 
@@ -90,9 +90,9 @@ make clean
 make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 GPS_I2C_ENABLE=1 STDIO_TARGET=uart0 PEPS_TEST_DATA=1 \
      MISSION_SF=10 MISSION_TELEMETRY_SF=9 MISSION_STAT_SF=10 PERIODIC_CALLBACK_IN_SEC=60 -j 8 flash
 
-# Vol : clés secrètes hors du dépôt, pas de console
-make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 PROD=1 GPS_I2C_ENABLE=1 \
-     ENDPOINTS_INC=$HOME/secrets/endpoints_vol.inc [PEPS_TELEMETRY_POLL_ENABLE=1] -j 8 flash
+# Vol : pas de console, vrai PEPS ; le fichier d'identité doit contenir l'EUI du WM1302 de vol
+make BOARD=nucleo-l432kc-protoseed ENABLE_GPS=0 PROD=1 GPS_I2C_ENABLE=1 PEPS_TELEMETRY_POLL_ENABLE=1 \
+     ENDPOINTS_INC=<fichier d'identité> -j 8 flash
 ```
 
 L'application de test `tests/test_telemetry_v2` simule toutes les sources de données et sert aux essais radio et à la démo de 3 minutes (`SIM_DEMO=1`). Voir son README et [06_Plan_et_rapport_de_tests.md](06_Plan_et_rapport_de_tests.md).
@@ -101,12 +101,15 @@ L'application de test `tests/test_telemetry_v2` simule toutes les sources de don
 
 | Point | Conséquence | Statut |
 |---|---|---|
-| **La passivation n'est pas transmise au PEPS** : le plan de vol la décide, mais rien n'appelle `peps_passivate_all()` | en vol, la passivation n'est pas exécutée | à traiter avec Tim et Théo |
+| **La passivation n'est pas transmise au PEPS** : le plan de vol la décide, mais rien n'appelle `peps_passivate_all()`. Les commandes elles-mêmes fonctionnent depuis les tests de Théo | en vol, la passivation n'est pas exécutée | Tim et Théo ([07_Reste_a_faire_Tim_Theo.md](07_Reste_a_faire_Tim_Theo.md), § 3) |
 | Le plan de vol exige le BME680 **et** le MPU6050 au sol | si l'un manque au lancement, le plan de vol reste bloqué avant le décollage | mode dégradé à définir avec Tim |
 | L'en-tête TELEMETRY v2 dépend du MPU6050 pour l'altitude barométrique, la pression et la température | ces 3 champs sont « non disponible » si l'IMU est en panne (ils restent dans le bloc capteurs) | correction prévue (`telemetry.c`) |
 | Le compteur FCnt repart de 0 à chaque redémarrage (ABP) | rejet des trames par un serveur réseau qui vérifie le compteur | désactiver la vérification côté serveur ([04_Segment_sol.md](04_Segment_sol.md)) |
 | Le chien de garde est désactivé par défaut | pas de redémarrage automatique en cas de blocage | à décider |
 | La trame immédiate après la passivation n'existe que dans la démo | en vol, le sol l'apprend à la trame suivante (60 s au plus) | ajout possible (`lgw_request_period_cb()`) |
-| APRS AX.25 en production : le mot de synchronisation 0x12 de TinyGS n'est pas appliqué (`TODO` dans `mission.c`) | les stations TinyGS risquent de ne pas recevoir cette trame | à vérifier avant le vol |
+| APRS AX.25 en production : mot de synchronisation 0x12 de TinyGS, appliqué depuis le 28/12 (`lgw_pkt_tx_s.sync_word`) | jamais émis en vrai | à vérifier (essai T14) |
+| APRS LoRaWAN : texte d'environ 98 o en SF10, au-delà des 51 o autorisés par le LoRaWAN EU868 | un serveur réseau peut le rejeter ; environ 11 s d'émission par heure | accepté (décision du 28/12) |
+| Puissance LoRaWAN de 16 dBm en production | conforme à la limite de 25 mW ERP si le gain net de l'antenne (gain moins pertes de câble) ne dépasse pas 0 dBi environ | gardée (décision du 28/12) ; à justifier avec la fiche de l'antenne |
+| Avec `PROD=1`, une carte absente du fichier d'identité n'émet rien (`no endpoint`) | la carte d'essai n'est pas dans `endpoints_prod.inc` | voir [00_Passation.md](00_Passation.md), § 6 |
 | STAT v2 : position à environ 300 m × 600 m près | la position précise vient de TELEMETRY v2 et d'APRS | accepté |
 | `vbat` et `ts` de STAT v2 ne sont pas mesurés | toujours 0 | — |

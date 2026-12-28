@@ -342,7 +342,7 @@ Déroulé :
 |---|---|---|---|
 | 0:00 → 0:11 | lignes `SIM … phase=THINGSAT_CONFIG`, événements `SENSOR_CHECK_STARTED`, `SENSORS_READY`, `PEPS_SKIPPED` | pas encore de trame | au sol, le plan de vol contrôle les capteurs avant d'autoriser le vol |
 | 0:11 | `event=TAKEOFF`, `phase=ASCENT` | | décollage détecté : +50 m à plus de 2 m/s |
-| 0:15 | `TLMV2 … fcnt=0 … freq=868100000` | terminal 1 : `SDR … sf=9 freq=868100000 crc=1 len=118 …` ; terminal 3 : `FCnt=0 … (MIC OK)` et `FLIGHT phase=ASCENT event=TAKEOFF` | la trame émise est reçue et déchiffrée ; `MIC OK` prouve qu'elle vient de notre carte et n'a pas été modifiée |
+| 0:15 | `TLMV2 … fcnt=0 … freq=868100000` | terminal 1 : `SDR … sf=9 freq=868100000 crc=1 len=118 …` ; terminal 3 : `FCnt=0 … (MIC OK)` et `FLIGHT phase=ASCENT event=TAKEOFF` | la trame émise est reçue et déchiffrée ; `MIC OK` prouve qu'elle n'a pas été abîmée en route (les clés étant publiques, il ne prouve pas à lui seul qu'elle vient de notre carte) |
 | 0:15 → 1:30 | une trame toutes les 15 s ; `freq=` change à chaque trame | l'altitude monte d'une trame à l'autre | saut de fréquence sur 8 canaux, comme en vol ; deux TELEMETRY v2 (SF9, 118 o), puis une STAT v2 (SF10, 55 o, position GNSS) |
 | 1:30 | `event=PASSIVATION_REQUIRED`, `phase=DESCENT`, puis `INFO: TELEMETRY v2 sent at once after the passivation` | une trame arrive moins d'une seconde après la précédente ; terminal 3 : `FLIGHT phase=DESCENT event=PASSIVATION_REQUIRED` | après 1 h de vol simulé au-dessus de 20 km, la passivation est demandée et le sol est prévenu aussitôt |
 | 1:57 | `alt=` atteint son maximum (27 km), puis `vz=` devient négatif | | éclatement du ballon, début de la descente |

@@ -83,7 +83,7 @@ Les constantes nommées sont en tête de [flight_plan.c](../../apps/basic_missio
 ## 5. Points à trancher
 
 1. **Blocage au sol** : si le BME680 ou le MPU6050 manque au lancement, le contrôle des capteurs n'aboutit jamais. Le plan de vol reste alors en `THINGSAT_CONFIG` : ni décollage détecté, ni passivation. Faut-il un mode dégradé, par exemple passer au bout de N minutes et utiliser l'altitude GNSS ?
-2. **Passivation non exécutée** : `passivation_required` passe à vrai, mais aucune commande n'est envoyée au PEPS, et `passivation_executed` ne passe jamais à vrai. Voir [Protocole_PEPS.md](Protocole_PEPS.md), § 4.
+2. **Passivation non exécutée** : `passivation_required` passe à vrai, mais aucune commande n'est envoyée au PEPS, et `passivation_executed` ne passe jamais à vrai. Les commandes sont validées depuis les tests de Théo ; il reste à les appeler depuis le plan de vol. Voir [../07_Reste_a_faire_Tim_Theo.md](../07_Reste_a_faire_Tim_Theo.md), § 3, et [Protocole_PEPS.md](Protocole_PEPS.md), § 4.
 3. **`PASSIVATION_SEQUENCE`** n'est pas implémentée : faut-il une phase intermédiaire (commande, attente de confirmation, nouvelles tentatives) avant `DESCENT` ?
 4. **Nom de la phase** : après la passivation, la phase vaut `DESCENT`, alors que le ballon peut encore monter jusqu'à l'éclatement. Est-ce voulu ?
 5. **Atterrissage** : il exige le BME680 et le MPU6050. Si l'un tombe en panne pendant la descente, l'atterrissage n'est jamais détecté, et la mesure reste toutes les 10 s au lieu de 60 s. Le seuil de 900 hPa suppose aussi un site d'atterrissage sous 1000 m environ.
