@@ -33,7 +33,7 @@ typedef struct {
     int32_t angle_z_ddeg;
 } mpu6050_data_t;
 
-int mpu6050_init(mpu6050_t *sensor, i2c_t dev, uint8_t addr, uint8_t *who_am_i);
+int mpu6050_init(mpu6050_t *sensor, i2c_t dev, uint8_t addr);
 int mpu6050_read(mpu6050_t *sensor, mpu6050_data_t *data);
 
 #ifdef __cplusplus
