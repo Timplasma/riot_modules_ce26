@@ -40,7 +40,7 @@
 
 ## 5. Exemples d'échanges
 
-*À compléter avec des captures réelles (console de `tests/test_peps_link`).*
+*À compléter avec des captures réelles (console de `tests/test_peps_shell`, commande `tm`).*
 ```
 → TELEMETRY
 ← TM BATTERY BUS_MV=3712 CURRENT_MA=74
@@ -51,4 +51,12 @@
 
 ## 6. Test
 
-`tests/test_peps_link` : console sur l'USB, PEPS sur l'UART 1. Voir aussi l'essai T12 dans [../06_Plan_et_rapport_de_tests.md](../06_Plan_et_rapport_de_tests.md).
+Tests de Théo, tous avec la console sur l'USB (UART 0) et le PEPS sur l'UART 1 (USART1, 115 200 bauds) :
+
+| Test | Rôle |
+|---|---|
+| `tests/test_uart_peps` | liaison série : envoie `PING_THINGSAT` et attend la réponse |
+| `tests/test_peps_shell` | console interactive : `status`, `tm`, `passivate`, `reset`, `arm` / `confirm` / `execute`, `raw` |
+| `tests/test_peps_discharge`, `test_peps_payload`, `test_peps_solar` | séquence de passivation automatique d'une cible (`ARM`, `CONFIRM`, `EXECUTE`, vérification de l'état, puis `RESET`) |
+
+Voir aussi l'essai T12 dans [../06_Plan_et_rapport_de_tests.md](../06_Plan_et_rapport_de_tests.md).
