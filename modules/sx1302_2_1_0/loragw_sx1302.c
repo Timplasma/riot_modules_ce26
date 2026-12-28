@@ -2820,8 +2820,16 @@ int sx1302_send(lgw_radio_type_t radio_type, struct lgw_tx_gain_lut_s * tx_lut, 
 			err = lgw_reg_w(SX1302_REG_TX_TOP_FRAME_SYNCH_1_PEAK2_POS(pkt_data->rf_chain), 4);
 			CHECK_ERR(err);
 #else
-            /* Syncword */
-            if ((lpwan_public == false) || (pkt_data->datarate == DR_LORA_SF5) || (pkt_data->datarate == DR_LORA_SF6)) {
+            /* Syncword : the one of the packet when it is set (pkt_data->sync_word,
+             * e.g. 0x12 for TinyGS), else the board setting. The sync word 0xXY
+             * is set as the peak positions 2*X and 2*Y (0x12 -> 2/4, 0x34 -> 6/8) */
+            if (pkt_data->sync_word != 0) {
+                DEBUG_PRINTF("Setting LoRa syncword 0x%02X (packet)\n", pkt_data->sync_word);
+                err = lgw_reg_w(SX1302_REG_TX_TOP_FRAME_SYNCH_0_PEAK1_POS(pkt_data->rf_chain), 2 * (pkt_data->sync_word >> 4));
+                CHECK_ERR(err);
+                err = lgw_reg_w(SX1302_REG_TX_TOP_FRAME_SYNCH_1_PEAK2_POS(pkt_data->rf_chain), 2 * (pkt_data->sync_word & 0x0F));
+                CHECK_ERR(err);
+            } else if ((lpwan_public == false) || (pkt_data->datarate == DR_LORA_SF5) || (pkt_data->datarate == DR_LORA_SF6)) {
                 DEBUG_MSG("Setting LoRa syncword 0x12\n");
                 err = lgw_reg_w(SX1302_REG_TX_TOP_FRAME_SYNCH_0_PEAK1_POS(pkt_data->rf_chain), 2);
                 CHECK_ERR(err);

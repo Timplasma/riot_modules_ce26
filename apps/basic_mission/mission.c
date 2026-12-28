@@ -429,14 +429,15 @@ void mission_period_cb(struct lgw_pkt_tx_s *lgw_pkt_tx_s) {
 			// overload default param
 			lgw_pkt_tx_s->datarate = 7;
 #if PROD == 1
-			// TODO set sync_word with MISSION_APRS_SYNCWORD
+			// TinyGS sync word (0x12 = 18, TINYGS_SYNCWORD) : TinyGS stations do not
+			// listen to the public LoRaWAN sync word 0x34 of the other frames
+			lgw_pkt_tx_s->sync_word = MISSION_APRS_SYNCWORD;
 			lgw_pkt_tx_s->freq_hz = MISSION_APRS_FREQUENCY; 		// RX2 (duty cycle is 10%)
 			lgw_pkt_tx_s->bandwidth = lgw_bandwidthToBwLoRaCode(MISSION_APRS_BANDWIDTH);
 			lgw_pkt_tx_s->datarate = MISSION_APRS_SPREADING_FACTOR;
 			lgw_pkt_tx_s->preamble = MISSION_APRS_PREAMBLE_LEN;			//  8 for LoRaWAN
 			lgw_pkt_tx_s->coderate = MISSION_APRS_CODING_RATE; 		// LoRaWAN
 			lgw_pkt_tx_s->rf_power = MISSION_APRS_RF_POWER;   		// Max power
-			// TODO private syncword
 #else
 			// LoRa Service Channel (DR6)
 			lgw_pkt_tx_s->freq_hz = 868300000;

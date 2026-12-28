@@ -269,6 +269,7 @@ struct lgw_pkt_tx_s {
     uint16_t    preamble;       /*!> set the preamble length, 0 for default */
     bool        no_crc;         /*!> if true, do not send a CRC in the packet */
     bool        no_header;      /*!> if true, enable implicit header mode (LoRa), fixed length (FSK) */
+    uint8_t     sync_word;      /*!> LoRa sync word of this packet (e.g. 0x12 for TinyGS), 0 = board setting (0x34 public / 0x12 private) */
     uint16_t    size;           /*!> payload size in bytes */
     uint8_t     payload[256];   /*!> buffer containing the payload */
 };
