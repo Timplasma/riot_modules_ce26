@@ -26,6 +26,9 @@ Examples:
     python3 sdr_rx_lora.py --args "hackrf=0" --gain 20
     python3 sdr_rx_lora.py --args "soapy=0,driver=plutosdr" --gain 40
 
+    # APRS AX.25 beacon of the mission (PROD) : 869.525 MHz, SF11, TinyGS sync word
+    python3 sdr_rx_lora.py --freq 869525000 --sf 11 --sync-word 0x12 --args "uhd,type=b200"
+
     # record the raw IQ too (to replay it later)
     python3 sdr_rx_lora.py --args "uhd,type=b200" --record iq.cf32
 
@@ -252,7 +255,7 @@ class LoraRx(gr.top_block):
                 rx = lora_sdr.lora_sdr_lora_rx(
                     center_freq=int(freq), bw=LORA_BW, cr=1, has_crc=True,
                     impl_head=False, pay_len=255, samp_rate=LORA_RATE, sf=sf,
-                    sync_word=[LORAWAN_SYNC_WORD], soft_decoding=True, ldro_mode=2,
+                    sync_word=[a.sync_word], soft_decoding=True, ldro_mode=2,
                     print_rx=[a.verbose, a.verbose])
                 logger = FrameLogger(sf, int(freq), out_file)
                 self.decoders.append((rx, logger))
@@ -283,6 +286,8 @@ def main():
     p.add_argument("--file", help="decode a recorded IQ file (complex64) instead of the SDR")
     p.add_argument("--record", help="also record the raw IQ (complex64) to this file")
     p.add_argument("--out", default="sdr_rx.txt", help="frames are appended to this file")
+    p.add_argument("--sync-word", type=lambda v: int(v, 0), default=LORAWAN_SYNC_WORD,
+                   help="LoRa sync word: 0x34 (LoRaWAN, default), 0x12 for the APRS AX.25 beacon (TinyGS)")
     p.add_argument("--verbose", action="store_true", help="also print the gr-lora_sdr header/payload messages")
     a = p.parse_args()
     a.sf = [int(s) for s in a.sf.split(",")]
@@ -296,7 +301,7 @@ def main():
         tb = LoraRx(a, out_file)
         print("RX %d channel(s) %s MHz, SF%s, sync word 0x%02x, %d decoders -> %s (Ctrl+C to stop)" % (
             len(a.channels), ",".join("%.3f" % (f / 1e6) for f in a.channels),
-            ",".join(map(str, a.sf)), LORAWAN_SYNC_WORD, len(a.channels) * len(a.sf), a.out), flush=True)
+            ",".join(map(str, a.sf)), a.sync_word, len(a.channels) * len(a.sf), a.out), flush=True)
         print("SDR centre %.3f MHz, %.2f MS/s" % (a.center / 1e6, a.samp_rate / 1e6), flush=True)
         tb.start()
         try:
