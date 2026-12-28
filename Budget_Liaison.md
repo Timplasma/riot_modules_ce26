@@ -8,7 +8,7 @@ Ce document explique et justifie les choix de la liaison radio de la charge util
 - la station sol ;
 - l'architecture des communications, de la carte à la station sol.
 
-Les chiffres viennent du classeur [Budget_Liaison.xlsx](Budget_Liaison.xlsx). Il recalcule tout quand on modifie une entrée, dans les feuilles « Paramètres » et « Station_sol ». Il complète [Budget_Donnees.md](Budget_Donnees.md), qui traite du volume des données. Ce budget utilise la taille actuelle de TELEMETRY v2, 105 o, alors que le budget de données du 7/12 comptait 87 o.
+Les chiffres viennent du classeur [Budget_Liaison.xlsx](Budget_Liaison.xlsx). Il recalcule tout quand on modifie une entrée, dans les feuilles « Paramètres » et « Station_sol ». Il complète [Budget_Donnees.md](Budget_Donnees.md), qui traite du volume des données. Les deux budgets utilisent les mêmes tailles de trames, celles du firmware (TELEMETRY v2 : 105 o ; STAT v2 : 42 o).
 
 **Ce qui reste à confirmer** est marqué *(hypothèse)* :
 - l'antenne de la nacelle (référence, gain) ;
@@ -24,7 +24,7 @@ Les chiffres viennent du classeur [Budget_Liaison.xlsx](Budget_Liaison.xlsx). Il
 
 | Indicateur | Valeur | Limite | Statut |
 |---|---|---|---|
-| PIRE LoRaWAN, pire cas (16 dBm conduits, antenne 2,15 dBi) | 17,65 dBm | 16,13 dBm | ⚠️ 1,5 dB de trop avec un dipôle ; 16 dBm gardés (décision du 28/12) : justifier un gain net d'antenne ≤ 0 dBi (§ 5) |
+| PIRE LoRaWAN, pire cas (16 dBm conduits, antenne 2,15 dBi) | 17,65 dBm | 16,13 dBm | ⚠️ 16 dBm gardés (décision du 28/12) : conforme si le gain net de l'antenne est ≤ 0 dBi, à justifier (§ 5) |
 | PIRE APRS AX.25 (27 dBm conduits) | 28,65 dBm | 29,14 dBm | ✅ |
 | Temps d'émission dans 865–868 MHz | 21,6 s/h | 36 s/h (1 %) | ✅ 60 % de la limite |
 | Temps d'émission dans 868,0–868,6 MHz | 12,9 s/h | 36 s/h (1 %) | ✅ 36 % |
@@ -95,8 +95,8 @@ Cycle de production : un message toutes les 60 s, 6 messages par cycle, soit un 
 
 | Limite | ERP | PIRE |
 |---|---|---|
-| 25 mW (g, g1) | 14 dBm | 16,15 dBm (c'est aussi la PIRE par défaut du LoRaWAN en EU868 : 16 dBm) |
-| 500 mW (g3) | 27 dBm | 29,15 dBm |
+| 25 mW (g, g1) | 13,98 dBm | 16,13 dBm (la PIRE par défaut du LoRaWAN en EU868 est de 16 dBm) |
+| 500 mW (g3) | 26,99 dBm | 29,14 dBm |
 
 ### 2.5 Autres règles
 
@@ -163,10 +163,10 @@ PL est la taille de la trame complète (FRMPayload + 13 o). CR vaut 1 pour 4/5 e
 
 | Émission | Réglage | PIRE, pire cas | Limite | Statut |
 |---|---|---|---|---|
-| LoRaWAN | `MISSION_RF_POWER` = 16 dBm (PROD), 12 dBm (dev) | 16 − 0,5 + 2,15 = **17,65 dBm** | 16,15 dBm | ⚠️ 1,5 dB de trop |
-| APRS AX.25 | `TINYGS_RF_POWER` = 27 dBm | 27 − 0,5 + 2,15 = **28,65 dBm** | 29,15 dBm | ✅ |
+| LoRaWAN | `MISSION_RF_POWER` = 16 dBm (PROD), 12 dBm (dev) | 16 − 0,5 + 2,15 = **17,65 dBm** | 16,13 dBm | ⚠️ conforme seulement si le gain net de l'antenne est ≤ 0 dBi environ |
+| APRS AX.25 | `TINYGS_RF_POWER` = 27 dBm | 27 − 0,5 + 2,15 = **28,65 dBm** | 29,14 dBm | ✅ |
 
-- **LoRaWAN** : 16 dBm conduits correspondent à la PIRE maximale du LoRaWAN seulement si l'antenne n'a **aucun gain** net (gain − pertes de câble ≤ 0 dB). Avec un dipôle (2,15 dBi), la puissance conduite doit être de **14 dBm**, la valeur habituelle des objets LoRaWAN. La perte est de 2 dB de marge, soit des portées multipliées par 0,79 (§ 1). Une autre solution est de justifier le gain réel de l'antenne et les pertes de câble. **Décision de l'équipe (28/12) : 16 dBm sont gardés.** Il faut donc justifier, avec la fiche de l'antenne de la nacelle, un gain net d'au plus 0 dBi environ.
+- **LoRaWAN : décision de l'équipe (28/12), 16 dBm sont gardés.** Cette puissance correspond à la PIRE maximale seulement si l'antenne n'a **aucun gain net** (gain − pertes de câble ≤ 0 dB environ). Il faut donc le justifier avec la fiche de l'antenne de la nacelle. Avec un dipôle (2,15 dBi), il faudrait descendre à **14 dBm**, la valeur habituelle des objets LoRaWAN : cela coûterait 2 dB de marge, soit des portées multipliées par 0,79 (§ 1).
 - **APRS AX.25** : 27 dBm sont conformes dans la sous-bande g3, avec 0,5 dB de marge.
 - **Puissance réelle** : le WM1302 règle sa puissance par une table de gains de 12 à 27 dBm, avec des valeurs nominales et non calibrées. **À mesurer** au wattmètre ou à l'analyseur de spectre, derrière un atténuateur, avant le vol.
 

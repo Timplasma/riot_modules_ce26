@@ -17,6 +17,21 @@ Toutes les sources sont **simulées** et passent par le vrai code de la mission 
 
 **Trames émises**, une par minute, dans cet ordre : TELEMETRY v2 (FPort 7, SF9), TELEMETRY v2, STAT v2 (FPort 8, SF10), et ainsi de suite. Chaque trame est aussi affichée sur la console (`TLMV2 …` ou `STATV2 …`).
 
+## Sommaire
+
+**Selon ce que tu veux faire** :
+- **Première installation sur Ubuntu** : [Récupérer le code](#récupérer-le-code-machine-ubuntu), puis, pour les essais radio, [installer GNU Radio et le SDR](#1-installation-machine-ubuntu-une-seule-fois).
+- **Compiler l'application et lire la console de la carte** : [Compiler et flasher](#compiler-et-flasher), [Enregistrer la console](#enregistrer-la-console), [Décoder](#décoder), [Critères de réussite](#critères-de-réussite).
+- **Faire un essai radio avec le SDR** : [Test radio](#test-radio-over-the-air-avec-un-sdr-et-gnu-radio), sections 2 à 5.
+- **Essayer le vrai firmware de mission** : [section 7](#7-firmware-de-mission-réel-appsbasic_mission).
+- **Faire la démo de 3 minutes** : [Guide pas à pas](#guide-pas-à-pas--démo-de-3-minutes). Le principe de la démo est à la [section 8](#8-démo-accélérée-3-minutes).
+
+**Toutes les sections** :
+1. [Récupérer le code (machine Ubuntu)](#récupérer-le-code-machine-ubuntu)
+2. [Compiler et flasher](#compiler-et-flasher) · [Enregistrer la console](#enregistrer-la-console) · [Décoder](#décoder) · [Critères de réussite](#critères-de-réussite)
+3. [Test radio avec un SDR et GNU Radio](#test-radio-over-the-air-avec-un-sdr-et-gnu-radio) : [1. Installation](#1-installation-machine-ubuntu-une-seule-fois) · [2. Précautions](#2-précautions) · [3. Compiler](#3-compiler--saut-de-fréquence-comme-en-vol) · [4. Réception](#4-lancer-la-réception-puis-la-carte) · [5. KPI](#5-calculer-les-kpi) · [6. Marge de liaison](#6-marge-de-liaison-facultatif) · [7. Firmware de mission](#7-firmware-de-mission-réel-appsbasic_mission) · [8. Démo accélérée](#8-démo-accélérée-3-minutes)
+4. [Guide pas à pas : démo de 3 minutes](#guide-pas-à-pas--démo-de-3-minutes) : [A. Matériel](#a-matériel) · [B. La veille](#b-la-veille-ou-au-moins-1-h-avant) · [C. Mise en place](#c-mise-en-place-5-minutes-avant) · [D. Lancement](#d-lancement--appuyer-sur-reset) · [E. Bilan](#e-après-la-démo--bilan) · [F. Recommencer](#f-recommencer) · [G. Dépannage](#g-dépannage-rapide)
+
 ## Récupérer le code (machine Ubuntu)
 
 Les Makefiles cherchent RIOT dans `~/thingsat_dev/RIOT`.

@@ -1,6 +1,6 @@
 # Description des trames radio (ICD) : TELEMETRY v2 et STAT v2
 
-*Version 1, 2026-12-16. Référence : le code. En cas de différence, le code fait foi : `apps/basic_mission/lorawan_telemetry_payload.h`, `lorawan_stat_payload.h`, `lorawan_common_payload.h`, `data_hub.c` et `decoder/decoder.js`.*
+*Version 1, 2026-12-16, mise à jour le 2026-12-28. Référence : le code. En cas de différence, le code fait foi : `apps/basic_mission/lorawan_telemetry_payload.h`, `lorawan_stat_payload.h`, `lorawan_common_payload.h`, `data_hub.c` et `decoder/decoder.js`.*
 
 Ce document décrit, octet par octet, les trames émises par la charge utile ThingSAT. Il sert au segment sol (serveur réseau, décodeur, station SDR) et à toute personne qui doit lire ou modifier ces trames.
 
@@ -28,11 +28,13 @@ Le FRMPayload ne peut pas dépasser 222 octets en SF7–SF8, 115 en SF9 et 51 en
 | 6 | STAT v1 | — | ancienne version, plus émise |
 | **7** | **TELEMETRY v2** | SF9 | décrite au § 3 |
 | **8** | **STAT v2** | SF10 | décrite au § 5 |
-| 14 | APRS (sur LoRaWAN) | SF10 | texte APRS, position au centième de minute (environ 18 m) |
+| 14 | APRS (sur LoRaWAN) | SF10 | texte APRS de 96 à 99 o, position au centième de minute (environ 18 m). Au-delà des 51 o autorisés en SF10 : limite acceptée par l'équipe (28/12) |
 | 17 | EWSS | SF10 | message d'alerte de 16 octets |
 | 20 à 23 | RANGE0 à RANGE3 | — | mesure de distance, non utilisée |
 
-La mission émet aussi une trame **APRS AX.25**, hors LoRaWAN : en production, sur 869,525 MHz en SF11 pour le réseau TinyGS ; en développement, sur 868,3 MHz avec 250 kHz de largeur de bande. Elle n'utilise pas de FCnt.
+La mission émet aussi une trame **APRS AX.25**, hors LoRaWAN, non chiffrée et sans FCnt :
+- en production, sur 869,525 MHz, en SF11, CR 4/8, avec le mot de synchronisation **0x12** de TinyGS (et non 0x34), pour le réseau TinyGS ;
+- en développement, sur 868,3 MHz avec 250 kHz de largeur de bande, en SF7.
 
 ## 3. TELEMETRY v2 (FPort 7)
 

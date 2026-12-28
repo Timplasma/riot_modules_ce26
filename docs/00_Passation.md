@@ -26,10 +26,11 @@
 À lire dans cet ordre (environ une demi-journée) :
 1. ce document ;
 2. [07_Reste_a_faire_Tim_Theo.md](07_Reste_a_faire_Tim_Theo.md) : ce que Tim (plan de vol) et Théo (PEPS) ont fait et doivent encore ajouter ;
-3. [README.md](README.md) : le sommaire de la documentation ;
-4. [../Design_file.md](../Design_file.md) : le *pourquoi* de chaque choix, avec les chiffres ;
-5. [01_ICD_trames.md](01_ICD_trames.md) et [02_Firmware_mission.md](02_Firmware_mission.md) : le format des trames et le firmware ;
-6. [../tests/test_telemetry_v2/README.md](../tests/test_telemetry_v2/README.md) : compilation, essais radio et démo, pas à pas.
+3. [08_Glossaire.md](08_Glossaire.md), à garder ouvert : il explique tous les sigles (ABP, MIC, FCnt, SF, PIRE…) ;
+4. [README.md](README.md) : le sommaire de la documentation ;
+5. [../Design_file.md](../Design_file.md) : le *pourquoi* de chaque choix, avec les chiffres ;
+6. [01_ICD_trames.md](01_ICD_trames.md) et [02_Firmware_mission.md](02_Firmware_mission.md) : le format des trames et le firmware ;
+7. [../tests/test_telemetry_v2/README.md](../tests/test_telemetry_v2/README.md) : compilation, essais radio et démo, pas à pas.
 
 Les budgets sont à la racine du dépôt :
 - [../Budget_Liaison.md](../Budget_Liaison.md) et `Budget_Liaison.xlsx` : réglementation, choix des SF, puissance, portée ;

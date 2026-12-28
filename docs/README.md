@@ -14,12 +14,15 @@
 | [05_Gestion_cles.md](05_Gestion_cles.md) | clés LoRaWAN : risques, constat, décision du 28/12 (clés inchangées et publiques) | équipe | à jour |
 | [06_Plan_et_rapport_de_tests.md](06_Plan_et_rapport_de_tests.md) | indicateurs, plan de tests, résultats datés | équipe, encadrants | à tenir à jour après chaque essai |
 | [07_Reste_a_faire_Tim_Theo.md](07_Reste_a_faire_Tim_Theo.md) | ce que Tim (plan de vol, dépôt) et Théo (PEPS) ont fait, et ce qu'ils doivent encore ajouter, dont la passivation en vol | Tim, Théo, repreneur | à jour (28/12) |
+| [08_Glossaire.md](08_Glossaire.md) | les termes et sigles du projet (radio, LoRaWAN, station sol, essais, matériel), avec leur rôle dans le projet | tous | à jour (28/12) |
 | [modeles/Protocole_PEPS.md](modeles/Protocole_PEPS.md) | protocole UART 1, pré-rempli à partir du code | Théo | **à valider** |
 | [modeles/Protocole_RaspberryPi.md](modeles/Protocole_RaspberryPi.md) | protocole UART 0 vers la carte SD | à désigner | **à rédiger** |
 | [modeles/Specification_plan_de_vol.md](modeles/Specification_plan_de_vol.md) | phases, seuils et transitions, pré-remplis à partir du code | Tim | **à valider** |
 
 Autres documents utiles :
-- `tests/test_telemetry_v2/README.md` : récupération du code, compilation, essais radio avec le SDR, démo de 3 minutes.
+- [../Design_file.md](../Design_file.md) : les choix de conception et leurs justifications chiffrées.
+- [../Budget_Liaison.md](../Budget_Liaison.md) et [../Budget_Donnees.md](../Budget_Donnees.md) : budgets de liaison radio et de données, avec leurs classeurs Excel.
+- [../tests/test_telemetry_v2/README.md](../tests/test_telemetry_v2/README.md) : récupération du code, compilation, essais radio avec le SDR, démo de 3 minutes.
 - `apps/basic_mission/README.md` : README d'origine du firmware Thingsat (configurations des précédentes missions).
 
 ## Points critiques pour le vol

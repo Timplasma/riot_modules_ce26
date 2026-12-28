@@ -73,7 +73,7 @@ Dossier de conception de la charge utile du ballon : choix techniques, dimension
 ### 2.2. Que veut dire la limite de « 1 % du temps » ?
 *Date : 2026-12-17 · détails : [Budget_Liaison.md](Budget_Liaison.md), § 2*
 
-**Réponse** : dans la bande 863–870 MHz, on émet sans licence, mais chaque appareil ne doit pas émettre plus d'**1 % du temps par sous-bande, mesuré sur une heure**, soit **36 s par heure**. La puissance est aussi limitée, à **25 mW ERP** (16,15 dBm de PIRE). Seule la sous-bande 869,4–869,65 MHz autorise **10 % du temps et 500 mW**.
+**Réponse** : dans la bande 863–870 MHz, on émet sans licence, mais chaque appareil ne doit pas émettre plus d'**1 % du temps par sous-bande, mesuré sur une heure**, soit **36 s par heure**. La puissance est aussi limitée, à **25 mW ERP** (16,13 dBm de PIRE). Seule la sous-bande 869,4–869,65 MHz autorise **10 % du temps et 500 mW**.
 
 **Justification** :
 - **Pourquoi cette règle** : la bande est partagée sans coordination (télécommandes, alarmes, capteurs). Limiter le temps et la puissance de chacun réduit les collisions et laisse la place aux autres (ETSI EN 300 220, ERC/REC 70-03).
@@ -116,21 +116,21 @@ Dossier de conception de la charge utile du ballon : choix techniques, dimension
 - **STAT v2 en SF11 ou SF12** : 1,4 ou 2,5 s d'émission et LDRO obligatoire. C'est envisageable seulement en phase de récupération.
 
 ### 2.4. Quelle puissance d'émission ?
-*Date : 2026-12-17 · détails : [Budget_Liaison.md](Budget_Liaison.md), § 5*
+*Date : 2026-12-17, décision de l'équipe le 2026-12-28 · détails : [Budget_Liaison.md](Budget_Liaison.md), § 5*
 
-**Réponse** :
-- **LoRaWAN** : **14 dBm conduits** recommandés, au lieu des 16 dBm actuels (`MISSION_RF_POWER`, PROD), sauf si le gain net de l'antenne est d'au plus 0 dB.
+**Réponse (décision du 2026-12-28)** :
+- **LoRaWAN** : **16 dBm conduits** (`MISSION_RF_POWER`, production), le réglage actuel, gardé par l'équipe. C'est conforme à condition que le **gain net de l'antenne de la nacelle** (gain moins pertes de câble) ne dépasse pas 0 dBi environ. Il faut le justifier avec la fiche technique de l'antenne.
 - **APRS AX.25** : 27 dBm conduits, conformes.
 
 **Justification** :
-- **La limite** : 25 mW ERP, soit 16,15 dBm de PIRE ; la PIRE par défaut du LoRaWAN en EU868 est de 16 dBm.
-- **Avec 16 dBm** : 16 dBm − 0,5 dB de câble + 2,15 dBi (dipôle) donnent 17,65 dBm de PIRE, 1,5 dB de trop. Avec 14 dBm, on est conforme. Le prix est de 2 dB de marge : TELEMETRY v2 porte à 123 km au lieu de 155 avec la passerelle seule.
-- **APRS AX.25** : 27 − 0,5 + 2,15 = 28,65 dBm de PIRE, sous les 29,15 dBm autorisés en 869,4–869,65 MHz.
+- **La limite** : 25 mW ERP, soit 16,13 dBm de PIRE (puissance rayonnée). La PIRE par défaut du LoRaWAN en EU868 est de 16 dBm.
+- **Avec 16 dBm conduits** :
+  - avec une antenne sans gain net, la PIRE vaut au plus 16 dBm, sous 16,13 dBm : c'est conforme ;
+  - avec un dipôle (2,15 dBi) et 0,5 dB de câble, elle atteint 17,65 dBm, soit 1,5 dB de trop. Il faudrait alors descendre à 14 dBm, ce qui coûte 2 dB de marge : TELEMETRY v2 porterait à 123 km au lieu de 155 avec la passerelle seule.
+- **APRS AX.25** : 27 − 0,5 + 2,15 = 28,65 dBm de PIRE, sous les 29,14 dBm autorisés en 869,4–869,65 MHz.
 - **Puissance réelle** : la table de gains du WM1302 (12 à 27 dBm) est nominale et non calibrée. Il faut mesurer la puissance réellement émise avant le vol.
 
-**Alternatives écartées** : garder 16 dBm sans connaître le gain de l'antenne, ce qui fait risquer un dépassement réglementaire pour 2 dB de marge.
-
-**Décision de l'équipe (2026-12-28)** : les réglages radio ne changent pas, et la puissance reste à **16 dBm**. La conformité repose donc sur l'antenne de la nacelle : son gain net (gain moins pertes de câble) doit être d'au plus 0 dBi environ, à justifier avec sa fiche technique.
+**Alternatives écartées** : passer à 14 dBm par précaution, sans connaître l'antenne. On perdrait 2 dB de marge, peut-être pour rien. L'équipe a préféré garder 16 dBm et justifier l'antenne.
 
 ### 2.5. Jusqu'où la station sol entend-elle le ballon (bilan de liaison) ?
 *Date : 2026-12-17 · détails : [Budget_Liaison.md](Budget_Liaison.md), § 6 et 7 ; calculs : Budget_Liaison.xlsx*
